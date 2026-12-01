@@ -222,6 +222,27 @@ export const changeLeadStatus = async (id, data) => {
     }
 };
 
+// Reset individual lead to RAW — POST /api/leads/{id}/reset-to-raw
+export const resetLeadToRaw = async (id, payload) => {
+    try {
+        const url = ApiRoutes.Lead.resetToRaw.replace("{id}", id);
+        const response = await axiosInstance.post(url, payload);
+        return response;
+    } catch (error) {
+        throw error;
+    }
+};
+
+// Bulk reset leads to RAW — POST /api/leads/bulk-reset-to-raw
+export const bulkResetLeadsToRaw = async (payload) => {
+    try {
+        const response = await axiosInstance.post(ApiRoutes.Lead.bulkResetToRaw, payload);
+        return response;
+    } catch (error) {
+        throw error;
+    }
+};
+
 // Get lead status history — GET /api/leads/{id}/status-history
 export const getLeadStatusHistory = async (id, params = {}) => {
     try {

@@ -24,6 +24,8 @@ const ApiRoutes = {
         reassign: '/api/leads/reassign',
         reassignDistribute: '/api/leads/reassign/distribute',
         changeStatus: '/api/leads/{id}/change-status',
+        resetToRaw: '/api/leads/{id}/reset-to-raw',
+        bulkResetToRaw: '/api/leads/bulk-reset-to-raw',
         manualApproveRegistration: '/api/leads/{id}/manual-approve-registration',
         retryCmsVerification: '/api/leads/{id}/retry-cms-verification',
         statusHistory: '/api/leads/{id}/status-history',

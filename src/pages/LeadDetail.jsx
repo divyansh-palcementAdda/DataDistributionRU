@@ -11,6 +11,7 @@ import WhatsAppModal from '../component/reusable/WhatsAppModal';
 import EmailModal from '../component/reusable/EmailModal';
 import LeadRemarkModal from '../component/reusable/Leads/LeadRemarkModal';
 import PlanUniversityVisitModal from '../component/reusable/Leads/PlanUniversityVisitModal';
+import ResetToRawModal, { isLeadEligibleForRawReset } from '../component/reusable/Leads/ResetToRawModal';
 import ReusableTable from '../component/reusable/table';
 import CompleteFollowupModal from '../component/reusable/CompleteFollowupModal';
 import {
@@ -67,6 +68,7 @@ const LeadDetail = () => {
   const [isVisitModalOpen, setIsVisitModalOpen] = useState(false);
   const [isCompleteFollowupModalOpen, setIsCompleteFollowupModalOpen] = useState(false);
   const [followupToComplete, setFollowupToComplete] = useState(null);
+  const [isResetToRawModalOpen, setIsResetToRawModalOpen] = useState(false);
 
   // Data state
   const [leadDetails, setLeadDetails] = useState(null);
@@ -689,6 +691,7 @@ const LeadDetail = () => {
     : leadDetails?.createdBy?.username || 'System';
 
   const isFinallyNotConnected = statusName === 'Finally Not Connected' || statusName === 'Bad' || statusName === 'Not Interested';
+  const canResetToRaw = hasPermission('LEAD_RESET_TO_RAW') && isLeadEligibleForRawReset(leadDetails);
   const hasPendingFollowup = followUps.some(f => f.status === 'PENDING' && !f.completed);
   const followUpStatus = leadDetails?.currentStatus?.followUpStatus || false;
 
@@ -1512,6 +1515,20 @@ const LeadDetail = () => {
                   </svg>
                   Remark
                 </button>
+
+                {canResetToRaw && (
+                  <button
+                    onClick={() => setIsResetToRawModalOpen(true)}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-3.5 py-1.5 rounded-lg transition-colors shadow-xs cursor-pointer"
+                    title="Reset eligible lead status back to RAW"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <polyline points="1 4 1 10 7 10" />
+                      <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                    </svg>
+                    Reset to RAW
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2419,6 +2436,15 @@ const LeadDetail = () => {
           leadDetails?.followUp?.id ||
           leadDetails?.followup?.id
         }
+      />
+
+      <ResetToRawModal
+        isOpen={isResetToRawModalOpen}
+        onClose={() => setIsResetToRawModalOpen(false)}
+        mode="single"
+        lead={leadDetails}
+        onSuccess={() => loadLeadData(false)}
+        showToast={showToast}
       />
 
       {/* Admin Manual Registration Approval Modal */}

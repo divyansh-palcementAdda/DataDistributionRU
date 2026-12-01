@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { FiEye, FiEdit, FiTrash2, FiSearch, FiFilter, FiUserPlus, FiX, FiCheckSquare } from 'react-icons/fi';
+import { FiEye, FiEdit, FiTrash2, FiSearch, FiFilter, FiUserPlus, FiX, FiCheckSquare, FiRotateCcw } from 'react-icons/fi';
 import { statusConfig } from '../mockData';
 import { getAllLeads, deleteLead, getLeadById, availLead } from '../Services/lead/leadService';
 import {
@@ -39,6 +39,7 @@ import {
 // import LeadRemarkModal from '../component/reusable/Leads/LeadRemarkModal';
 import DeleteModal from "../component/reusable/deleteModel"
 import AssignLeadModal from '../component/reusable/Leads/AssignLeadModal';
+import ResetToRawModal from '../component/reusable/Leads/ResetToRawModal';
 import LeadCards from '../component/reusable/DashBoards/leadCards';
 import LeadSource from '../component/reusable/DashBoards/leadSource';
 import UnallottedCard from '../component/reusable/DashBoards/UnallottedCard';
@@ -501,6 +502,7 @@ const Leads = () => {
   const [isBulkUploadOpen, setIsBulkUploadOpen] = useState(false);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [isAllotModalOpen, setIsAllotModalOpen] = useState(false);
+  const [isBulkResetModalOpen, setIsBulkResetModalOpen] = useState(false);
   const [selectedLeadForAllot, setSelectedLeadForAllot] = useState(null);
   const [usersData, setUsersData] = useState([]);
 
@@ -640,10 +642,12 @@ const Leads = () => {
   const tableColumns = useMemo(() => {
     const cols = [];
 
+    const canBulkSelect = hasPermission('LEAD_ASSIGN') || hasPermission('LEAD_RESET_TO_RAW');
+
     // Select Checkbox column
     cols.push({
       key: 'select',
-      header: hasPermission('LEAD_ASSIGN') ? (
+      header: canBulkSelect ? (
         <input
           type="checkbox"
           checked={selectAll}
@@ -653,7 +657,7 @@ const Leads = () => {
       ) : null,
       sortable: false,
       render: (value, row) => {
-        if (!hasPermission('LEAD_ASSIGN')) return null;
+        if (!canBulkSelect) return null;
         
         const rowId = typeof row.id === 'object' ? row.id?.id : row.id;
         const rowLeadId = typeof row.leadId === 'object' ? row.leadId?.id : row.leadId;
@@ -1091,8 +1095,8 @@ const Leads = () => {
           )}
         </div>
 
-        {/* Right: Quick Lead Selection & Allotment Actions */}
-        {hasPermission('LEAD_ASSIGN') && (
+        {/* Right: Quick Lead Selection & Bulk Actions */}
+        {(hasPermission('LEAD_ASSIGN') || hasPermission('LEAD_RESET_TO_RAW')) && (
           <div className="flex items-center gap-2.5 flex-wrap justify-end border-t md:border-t-0 pt-2 md:pt-0 border-slate-100">
             {/* Quick Auto-select input group */}
             <div className="flex items-center bg-slate-50/90 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-600">
@@ -1118,20 +1122,39 @@ const Leads = () => {
               </div>
             )}
 
+            {/* Reset Selected Leads to RAW Button */}
+            {hasPermission('LEAD_RESET_TO_RAW') && (
+              <button
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs md:text-sm font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 active:scale-[0.98] rounded-lg shadow-xs hover:shadow transition-all cursor-pointer"
+                onClick={() => {
+                  if (selectedIds.length > 0) {
+                    setIsBulkResetModalOpen(true);
+                  } else {
+                    showToast('Please select leads to reset to RAW', 'warning');
+                  }
+                }}
+              >
+                <FiRotateCcw size={14} />
+                <span>Reset Selected Leads to RAW</span>
+              </button>
+            )}
+
             {/* Allot Lead Button */}
-            <button
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs md:text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:to-purple-700 active:scale-[0.98] rounded-lg shadow-xs hover:shadow transition-all cursor-pointer border-none"
-              onClick={() => {
-                if (selectedIds.length > 0) {
-                  openAllotModal(selectedIds);
-                } else {
-                  showToast('Please select leads to allot', 'warning');
-                }
-              }}
-            >
-              <FiUserPlus size={15} />
-              <span>Allot Leads</span>
-            </button>
+            {hasPermission('LEAD_ASSIGN') && (
+              <button
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs md:text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:to-purple-700 active:scale-[0.98] rounded-lg shadow-xs hover:shadow transition-all cursor-pointer border-none"
+                onClick={() => {
+                  if (selectedIds.length > 0) {
+                    openAllotModal(selectedIds);
+                  } else {
+                    showToast('Please select leads to allot', 'warning');
+                  }
+                }}
+              >
+                <FiUserPlus size={15} />
+                <span>Allot Leads</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1402,6 +1425,25 @@ const Leads = () => {
         onAssign={handleAllotLead}
         selectedLeadIds={selectedLeadForAllot || selectedIds}
         filters={filterRequest}
+        showToast={showToast}
+      />
+
+      <ResetToRawModal
+        isOpen={isBulkResetModalOpen}
+        onClose={() => setIsBulkResetModalOpen(false)}
+        mode="bulk"
+        selectedLeads={leadsData.filter((l) => {
+          const rowId = typeof l.id === 'object' ? l.id?.id : l.id;
+          const rowLeadId = typeof l.leadId === 'object' ? l.leadId?.id : l.leadId;
+          return selectedIds.includes(rowId || rowLeadId);
+        })}
+        selectedLeadIds={selectedIds}
+        onSuccess={async () => {
+          setSelectedIds([]);
+          setSelectAll(false);
+          setAutoSelectCount('');
+          await fetchLeads();
+        }}
         showToast={showToast}
       />
 

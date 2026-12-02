@@ -903,11 +903,14 @@ const LeadDetail = () => {
     try {
       setRefreshing(true);
       const res = await openFollowUp(followUpId);
-      if (res?.success || res?.status === 'COMPLETED' || res?.data?.status === 'COMPLETED') {
+      const payload = res?.data || res;
+      if (payload?.autoCompleted === true) {
         toast.info('Follow-up opened and automatically marked as completed. Please update the lead status before leaving this lead.', {
           toastId: 'followup-auto-completed-toast'
         });
         setFollowUpJustCompleted(true);
+        await loadLeadData(false);
+      } else if (res?.success) {
         await loadLeadData(false);
       } else {
         toast.error(res?.message || 'Could not open follow-up');

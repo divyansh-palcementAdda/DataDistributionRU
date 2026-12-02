@@ -55,6 +55,15 @@ const FollowUps = () => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
 
+  const currentUserId = React.useMemo(() => {
+    try {
+      const info = JSON.parse(localStorage.getItem('userInfo') || '{}');
+      return info?.id || info?.userId || null;
+    } catch {
+      return null;
+    }
+  }, []);
+
   // assignedUserId comes from URL search param — single source of truth.
   // /followups                      → null   → All Follow-ups
   // /followups?assignedUserId=123   → '123'  → My Follow-ups
@@ -224,10 +233,22 @@ const FollowUps = () => {
   const handleViewLead = async (row) => {
     const leadId = row.leadId || row.lead?.id || row.id;
     const followUpId = row.id;
-    if (followUpId && row.leadId && row.status === 'PENDING' && !row.completed) {
+    const effectiveAssigneeId =
+      row.assignedTo?.id ||
+      row.assignedTo?.userId ||
+      row.leadAssignedToId ||
+      row.lead?.assignedTo?.id ||
+      null;
+    const isAssignedToCurrentUser = Boolean(
+      currentUserId && effectiveAssigneeId && String(effectiveAssigneeId) === String(currentUserId)
+    );
+    if (followUpId && row.leadId && row.status === 'PENDING' && !row.completed && isAssignedToCurrentUser) {
       try {
-        await openFollowUp(followUpId);
-        showToast("Follow-up opened and automatically marked as completed", "info");
+        const res = await openFollowUp(followUpId);
+        const payload = res?.data || res;
+        if (payload?.autoCompleted === true) {
+          showToast("Follow-up opened and automatically marked as completed", "info");
+        }
       } catch (err) {
         console.warn("Follow-up open handled:", err?.message || err);
       }

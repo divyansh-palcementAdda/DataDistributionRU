@@ -245,8 +245,13 @@ const FollowUps = () => {
     if (followUpId && row.leadId && row.status === 'PENDING' && !row.completed && isAssignedToCurrentUser) {
       try {
         const res = await openFollowUp(followUpId);
-        const payload = res?.data || res;
-        if (payload?.autoCompleted === true) {
+        const payload = res?.data ?? res;
+        const isActuallyCompleted =
+          res?.success !== false &&
+          payload?.autoCompleted === true &&
+          payload?.completed === true &&
+          payload?.status === 'COMPLETED';
+        if (isActuallyCompleted) {
           showToast("Follow-up opened and automatically marked as completed", "info");
         }
       } catch (err) {

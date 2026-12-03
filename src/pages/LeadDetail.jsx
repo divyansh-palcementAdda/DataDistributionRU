@@ -903,8 +903,13 @@ const LeadDetail = () => {
     try {
       setRefreshing(true);
       const res = await openFollowUp(followUpId);
-      const payload = res?.data || res;
-      if (payload?.autoCompleted === true) {
+      const payload = res?.data ?? res;
+      const isActuallyCompleted =
+        res?.success !== false &&
+        payload?.autoCompleted === true &&
+        payload?.completed === true &&
+        payload?.status === 'COMPLETED';
+      if (isActuallyCompleted) {
         toast.info('Follow-up opened and automatically marked as completed. Please update the lead status before leaving this lead.', {
           toastId: 'followup-auto-completed-toast'
         });

@@ -11,6 +11,7 @@ import WhatsAppModal from '../component/reusable/WhatsAppModal';
 import EmailModal from '../component/reusable/EmailModal';
 import LeadRemarkModal from '../component/reusable/Leads/LeadRemarkModal';
 import PlanUniversityVisitModal from '../component/reusable/Leads/PlanUniversityVisitModal';
+import ResetToRawModal, { isLeadEligibleForRawReset } from '../component/reusable/Leads/ResetToRawModal';
 import ReusableTable from '../component/reusable/table';
 import CompleteFollowupModal from '../component/reusable/CompleteFollowupModal';
 import {
@@ -67,6 +68,7 @@ const LeadDetail = () => {
   const [isVisitModalOpen, setIsVisitModalOpen] = useState(false);
   const [isCompleteFollowupModalOpen, setIsCompleteFollowupModalOpen] = useState(false);
   const [followupToComplete, setFollowupToComplete] = useState(null);
+  const [isResetToRawModalOpen, setIsResetToRawModalOpen] = useState(false);
 
   // Data state
   const [leadDetails, setLeadDetails] = useState(null);
@@ -621,8 +623,12 @@ const LeadDetail = () => {
         const statusValue = value || '-';
         let statusColor = 'bg-gray-100 text-gray-700';
         if (statusValue === 'PENDING') statusColor = 'bg-amber-100 text-amber-800';
+        if (statusValue === 'UPCOMING') statusColor = 'bg-blue-100 text-blue-700';
         if (statusValue === 'COMPLETED') statusColor = 'bg-green-100 text-green-700';
-        if (statusValue === 'CANCELLED') statusColor = 'bg-red-100 text-red-700';
+        if (statusValue === 'MISSED') statusColor = 'bg-red-100 text-red-700';
+        if (statusValue === 'MISSED_COMPLETED') statusColor = 'bg-teal-100 text-teal-800 border border-teal-300';
+        if (statusValue === 'NOT_CONNECTED') statusColor = 'bg-purple-100 text-purple-700';
+        if (statusValue === 'CANCELLED') statusColor = 'bg-gray-200 text-gray-700';
         return (
           <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${statusColor}`}>
             {statusValue}
@@ -685,6 +691,7 @@ const LeadDetail = () => {
     : leadDetails?.createdBy?.username || 'System';
 
   const isFinallyNotConnected = statusName === 'Finally Not Connected' || statusName === 'Bad' || statusName === 'Not Interested';
+  const canResetToRaw = hasPermission('LEAD_RESET_TO_RAW') && isLeadEligibleForRawReset(leadDetails);
   const hasPendingFollowup = followUps.some(f => f.status === 'PENDING' && !f.completed);
   const followUpStatus = leadDetails?.currentStatus?.followUpStatus || false;
 
@@ -896,11 +903,19 @@ const LeadDetail = () => {
     try {
       setRefreshing(true);
       const res = await openFollowUp(followUpId);
-      if (res?.success || res?.status === 'COMPLETED' || res?.data?.status === 'COMPLETED') {
+      const payload = res?.data ?? res;
+      const isActuallyCompleted =
+        res?.success !== false &&
+        payload?.autoCompleted === true &&
+        payload?.completed === true &&
+        payload?.status === 'COMPLETED';
+      if (isActuallyCompleted) {
         toast.info('Follow-up opened and automatically marked as completed. Please update the lead status before leaving this lead.', {
           toastId: 'followup-auto-completed-toast'
         });
         setFollowUpJustCompleted(true);
+        await loadLeadData(false);
+      } else if (res?.success) {
         await loadLeadData(false);
       } else {
         toast.error(res?.message || 'Could not open follow-up');
@@ -1508,6 +1523,20 @@ const LeadDetail = () => {
                   </svg>
                   Remark
                 </button>
+
+                {canResetToRaw && (
+                  <button
+                    onClick={() => setIsResetToRawModalOpen(true)}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 px-3.5 py-1.5 rounded-lg transition-colors shadow-xs cursor-pointer"
+                    title="Reset eligible lead status back to RAW"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <polyline points="1 4 1 10 7 10" />
+                      <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                    </svg>
+                    Reset to RAW
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2068,9 +2097,9 @@ const LeadDetail = () => {
                 </button>
               </div>
 
-              {leadDetails.remarks ? (
+              {(leadDetails.latestStatusRemark || leadDetails.remarks) ? (
                 <div className="p-3.5 bg-gray-50/80 rounded-lg text-xs text-gray-800 leading-relaxed font-normal border border-gray-100">
-                  {leadDetails.remarks}
+                  {leadDetails.latestStatusRemark || leadDetails.remarks}
                 </div>
               ) : (
                 <div className="py-2 text-xs text-gray-400 italic">
@@ -2415,6 +2444,15 @@ const LeadDetail = () => {
           leadDetails?.followUp?.id ||
           leadDetails?.followup?.id
         }
+      />
+
+      <ResetToRawModal
+        isOpen={isResetToRawModalOpen}
+        onClose={() => setIsResetToRawModalOpen(false)}
+        mode="single"
+        lead={leadDetails}
+        onSuccess={() => loadLeadData(false)}
+        showToast={showToast}
       />
 
       {/* Admin Manual Registration Approval Modal */}

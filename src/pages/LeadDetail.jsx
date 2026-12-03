@@ -1276,7 +1276,7 @@ const LeadDetail = () => {
             </CustomButton>
           )}
 
-          {!isFinallyNotConnected && !isRegistered && statusName !== 'Registered' && (
+          {!isRegistered && statusName !== 'Registered' && (
             <CustomButton
               variant="primary"
               onClick={handleRegisteredClick}

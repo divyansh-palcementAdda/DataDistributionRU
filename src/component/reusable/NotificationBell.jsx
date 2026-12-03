@@ -4,6 +4,7 @@ import { useNotifications } from "../../context/NotificationContext";
 
 const NotificationBell = () => {
   const [isOpen, setIsOpen] = useState(false);
+  const [selectedNotification, setSelectedNotification] = useState(null);
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
   const { unreadCount, notifications, loading, markAsRead, markAllAsRead, refresh } = useNotifications();
@@ -40,9 +41,7 @@ const NotificationBell = () => {
       markAsRead(notif.id);
     }
     setIsOpen(false);
-    if (notif.navigationUrl) {
-      navigate(notif.navigationUrl);
-    }
+    setSelectedNotification({ ...notif, read: true });
   };
 
   const formatRelativeTime = (dateStr) => {
@@ -227,9 +226,8 @@ const NotificationBell = () => {
                 <div
                   key={notif.id}
                   onClick={() => handleNotificationClick(notif)}
-                  className={`p-3 flex items-start gap-3 cursor-pointer transition hover:bg-gray-50 ${
-                    !notif.read ? "bg-blue-50/40" : ""
-                  }`}
+                  className={`p-3 flex items-start gap-3 cursor-pointer transition hover:bg-gray-50 ${!notif.read ? "bg-blue-50/40" : ""
+                    }`}
                 >
                   {getNotificationIcon(notif.type)}
 
@@ -237,9 +235,8 @@ const NotificationBell = () => {
                     <div className="flex items-center justify-between gap-1 mb-0.5">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <p
-                          className={`text-xs truncate ${
-                            !notif.read ? "font-bold text-gray-900" : "font-medium text-gray-700"
-                          }`}
+                          className={`text-xs truncate ${!notif.read ? "font-bold text-gray-900" : "font-medium text-gray-700"
+                            }`}
                         >
                           {notif.title}
                         </p>
@@ -284,6 +281,88 @@ const NotificationBell = () => {
             >
               View All Notifications →
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Selected Notification Detail Modal */}
+      {selectedNotification && (
+        <div
+          className="fixed inset-0 z-100 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          onClick={() => setSelectedNotification(null)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-2xl border border-gray-200 w-full max-w-md overflow-hidden animate-fadeIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="p-4 border-b border-gray-100 flex items-start justify-between gap-3 bg-gray-50">
+              <div className="flex items-center gap-3 min-w-0">
+                {getNotificationIcon(selectedNotification.type)}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-bold text-gray-900 break-words">
+                      {selectedNotification.title}
+                    </h3>
+                    {selectedNotification.priority === "URGENT" && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 uppercase shrink-0">
+                        Urgent
+                      </span>
+                    )}
+                    {selectedNotification.priority === "HIGH" && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 uppercase shrink-0">
+                        High
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    {formatRelativeTime(selectedNotification.createdAt)}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedNotification(null)}
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-lg hover:bg-gray-200/60 transition cursor-pointer shrink-0"
+                aria-label="Close modal"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M18 6L6 18M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4">
+              <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap break-words">
+                {selectedNotification.message}
+              </p>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-4 py-3 border-t border-gray-100 bg-gray-50 flex items-center justify-end gap-2">
+              {selectedNotification.navigationUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = selectedNotification.navigationUrl;
+                    setSelectedNotification(null);
+                    navigate(url);
+                  }}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition cursor-pointer"
+                >
+                  View Details
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedNotification(null)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 rounded-lg transition cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

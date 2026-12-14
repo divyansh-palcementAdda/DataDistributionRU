@@ -694,6 +694,10 @@ const LeadDetail = () => {
   const canResetToRaw = hasPermission('LEAD_RESET_TO_RAW') && isLeadEligibleForRawReset(leadDetails);
   const hasPendingFollowup = followUps.some(f => f.status === 'PENDING' && !f.completed);
   const followUpStatus = leadDetails?.currentStatus?.followUpStatus || false;
+  const hasCurrentStatus = Boolean(
+    leadDetails?.currentStatus &&
+    (typeof leadDetails.currentStatus !== 'object' || Object.keys(leadDetails.currentStatus).length > 0)
+  );
 
   // Lead Registration Verification Status
   const isRegistrationVerified = Boolean(
@@ -2662,7 +2666,7 @@ const LeadDetail = () => {
                 <ul className="list-disc list-inside space-y-1 text-gray-700">
                   <li>Register the lead</li>
                   <li>Schedule a follow-up</li>
-                  <li>Mark the lead as Not Connected</li>
+                  {!hasCurrentStatus && <li>Mark the lead as Not Connected</li>}
                   <li>Mark the lead as Bad</li>
                 </ul>
                 <p className="text-[11px] text-amber-800 pt-1.5 border-t border-amber-200/50">
@@ -2692,16 +2696,18 @@ const LeadDetail = () => {
                 >
                   Schedule Follow-up
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsActionRequiredModalOpen(false);
-                    handleQuickMarkNotConnected('NOT_CONNECTED_1');
-                  }}
-                  className="w-full py-2 px-3 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-xl transition flex items-center justify-center gap-1.5"
-                >
-                  Mark Not Connected
-                </button>
+                {!hasCurrentStatus && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionRequiredModalOpen(false);
+                      handleQuickMarkNotConnected('NOT_CONNECTED_1');
+                    }}
+                    className="w-full py-2 px-3 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-xl transition flex items-center justify-center gap-1.5"
+                  >
+                    Mark Not Connected
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

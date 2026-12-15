@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useAppContext } from '../AppContext';
 import { usePermissions } from '../PermissionContext';
 
@@ -10,7 +9,6 @@ const BRAND_SUBTITLE = 'Education Lead Management';
 const Sidebar = () => {
   const { currentPage, navTo, isSidebarOpen, toggleSidebar, isSettingsExpanded, toggleSettingsExpanded } = useAppContext();
   const { hasPermission } = usePermissions();
-  const navigate = useNavigate();
 
   // Get user role to determine which dashboard to show in sidebar
   const userRole = localStorage.getItem('userRole');
@@ -159,21 +157,22 @@ const Sidebar = () => {
               key={item.id}
               className={`nav-item ${activeSidebarItem === item.id ? 'active' : ''}`}
               onClick={() => {
-                setActiveSidebarItem(item.id);
+                let targetPage = item.navigateTo || item.id;
                 if (item.id === 'my-leads') {
                   // My Leads → /leads?assignedUserId=<currentUserId>
-                  navigate(`/leads?assignedUserId=${currentUserId}`);
+                  targetPage = `leads?assignedUserId=${currentUserId}`;
                 } else if (item.id === 'my-followups') {
                   // My Follow-ups → /followups?assignedUserId=<currentUserId>
-                  navigate(`/followups?assignedUserId=${currentUserId}`);
+                  targetPage = `followups?assignedUserId=${currentUserId}`;
                 } else if (item.id === 'leads') {
                   // All Leads → /leads (no query param)
-                  navigate('/leads');
+                  targetPage = 'leads';
                 } else if (item.id === 'followups') {
                   // All Follow-ups → /followups (no query param)
-                  navigate('/followups');
-                } else {
-                  navTo(item.navigateTo || item.id);
+                  targetPage = 'followups';
+                }
+                if (navTo(targetPage) !== false) {
+                  setActiveSidebarItem(item.id);
                 }
               }}
               dangerouslySetInnerHTML={{ __html: item.icon + item.label + (item.badge ? `<span class="nav-badge">${item.badge}</span>` : '') }}

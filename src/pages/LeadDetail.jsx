@@ -1360,17 +1360,19 @@ const LeadDetail = () => {
                 Schedule Follow-up
               </button>
 
-              <button
-                onClick={() => handleQuickMarkNotConnected('NOT_CONNECTED_1')}
-                className="px-3 py-1.5 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg shadow-xs transition flex items-center gap-1.5"
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="15" y1="9" x2="9" y2="15" />
-                  <line x1="9" y1="9" x2="15" y2="15" />
-                </svg>
-                Mark Not Connected
-              </button>
+              {!hasCurrentStatus && (
+                <button
+                  onClick={() => handleQuickMarkNotConnected('NOT_CONNECTED_1')}
+                  className="px-3 py-1.5 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg shadow-xs transition flex items-center gap-1.5"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="15" y1="9" x2="9" y2="15" />
+                    <line x1="9" y1="9" x2="15" y2="15" />
+                  </svg>
+                  Mark Not Connected
+                </button>
+              )}
 
               <button
                 onClick={handleQuickMarkBad}

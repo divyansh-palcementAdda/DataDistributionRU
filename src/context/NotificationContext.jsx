@@ -53,9 +53,9 @@ export const NotificationProvider = ({ children }) => {
     setToasts((prev) => prev.filter((t) => t.id !== toastId));
   }, []);
 
-  // Trigger a rich toast popup for genuinely new incoming notification
+  // Trigger a rich toast popup for genuinely new unread notification
   const triggerToast = useCallback((notif) => {
-    if (!notif || !notif.id) return;
+    if (!notif || !notif.id || notif.read) return;
     const duration = notif.priority === "URGENT" || notif.priority === "HIGH" ? 8000 : 5500;
 
     setToasts((prev) => [

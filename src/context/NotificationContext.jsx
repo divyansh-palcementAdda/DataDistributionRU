@@ -142,9 +142,14 @@ export const NotificationProvider = ({ children }) => {
         setNotifications(items);
 
         if (!initialFetchDoneRef.current) {
-          // On first load, seed seen IDs so historical notifications NEVER trigger toasts
-          items.forEach((n) => {
-            if (n?.id) seenNotificationIdsRef.current.add(n.id);
+          // On first load / login, seed seen IDs and show popup for any unread notifications
+          [...items].reverse().forEach((n) => {
+            if (n?.id) {
+              seenNotificationIdsRef.current.add(n.id);
+              if (!n.read) {
+                triggerToast(n);
+              }
+            }
           });
           initialFetchDoneRef.current = true;
         } else {

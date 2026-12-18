@@ -40,6 +40,7 @@ const Notifications = () => {
   const [sending, setSending] = useState(false);
   const [testing, setTesting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
 
   // Load user notification preferences
   useEffect(() => {
@@ -147,6 +148,7 @@ const Notifications = () => {
         roleName: "COUNSELOR",
         navigationUrl: "",
       });
+      setUserSearch("");
     } catch (err) {
       console.error("Admin notification dispatch failed:", err);
       showToast("Failed to dispatch notifications", "error");
@@ -164,6 +166,27 @@ const Notifications = () => {
     return "Unknown";
   };
 
+  const filteredUsers = usersList.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    const fullName = `${u.firstName || ""} ${u.lastName || ""}`.toLowerCase();
+    const email = (u.email || "").toLowerCase();
+    const username = (u.username || "").toLowerCase();
+    return fullName.includes(q) || email.includes(q) || username.includes(q);
+  });
+
+  const handleToggleUser = (userId) => {
+    setForm((f) => {
+      const exists = f.userIds.includes(userId);
+      return {
+        ...f,
+        userIds: exists
+          ? f.userIds.filter((id) => id !== userId)
+          : [...f.userIds, userId],
+      };
+    });
+  };
+
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm animate-fadeIn">
       {/* Tabs */}
@@ -172,11 +195,10 @@ const Notifications = () => {
           <button
             type="button"
             onClick={() => setActiveTab("preferences")}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg transition ${
-              activeTab === "preferences"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "bg-gray-100 text-gray-600 hover:text-gray-900"
-            }`}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg transition ${activeTab === "preferences"
+              ? "bg-blue-600 text-white shadow-sm"
+              : "bg-gray-100 text-gray-600 hover:text-gray-900"
+              }`}
           >
             My Preferences
           </button>
@@ -185,11 +207,10 @@ const Notifications = () => {
             <button
               type="button"
               onClick={() => setActiveTab("admin-broadcast")}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg transition ${
-                activeTab === "admin-broadcast"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-gray-100 text-gray-600 hover:text-gray-900"
-              }`}
+              className={`px-4 py-2 text-xs font-semibold rounded-lg transition ${activeTab === "admin-broadcast"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "bg-gray-100 text-gray-600 hover:text-gray-900"
+                }`}
             >
               Admin Notification Broadcast
             </button>
@@ -394,26 +415,89 @@ const Notifications = () => {
               {/* User selector if target is USER */}
               {form.targetType === "USER" && (
                 <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Select Specific Users</label>
-                  <select
-                    multiple
-                    size={4}
-                    value={form.userIds}
-                    onChange={(e) => {
-                      const selected = Array.from(e.target.selectedOptions, (option) => option.value);
-                      setForm((f) => ({ ...f, userIds: selected }));
-                    }}
-                    className="w-full text-xs p-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
-                  >
-                    {usersList.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.firstName} {u.lastName} ({u.email || u.username})
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-[10px] text-gray-400 mt-1 block">
-                    Hold Ctrl (or Cmd) to select multiple users
-                  </span>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-gray-700">
+                      Select Specific Users
+                    </label>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span className="text-gray-500">
+                        {form.userIds.length} selected
+                      </span>
+                      {form.userIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setForm((f) => ({ ...f, userIds: [] }))}
+                          className="text-blue-600 hover:text-blue-700 font-medium"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Frontend Search Bar */}
+                  <div className="relative mb-2">
+                    <svg
+                      className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <circle cx="11" cy="11" r="8" />
+                      <path d="M21 21l-4.35-4.35" />
+                    </svg>
+                    <input
+                      type="text"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Search users by name, email, or username..."
+                      className="w-full text-xs pl-8 pr-7 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                    />
+                    {userSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setUserSearch("")}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs"
+                        aria-label="Clear search"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Multi-select Checkbox List */}
+                  <div className="border border-gray-200 rounded-lg bg-white max-h-48 overflow-y-auto divide-y divide-gray-100">
+                    {filteredUsers.length === 0 ? (
+                      <div className="px-3 py-4 text-center text-xs text-gray-400">
+                        {usersList.length === 0 ? "No users available" : "No users match your search"}
+                      </div>
+                    ) : (
+                      filteredUsers.map((u) => {
+                        const isSelected = form.userIds.includes(u.id);
+                        return (
+                          <label
+                            key={u.id}
+                            className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer transition hover:bg-gray-50 ${isSelected ? "bg-blue-50/50" : ""
+                              }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => handleToggleUser(u.id)}
+                              className="w-3.5 h-3.5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                            />
+                            <span className="text-gray-800 font-medium truncate">
+                              {u.firstName} {u.lastName}
+                            </span>
+                            <span className="text-gray-400 text-[11px] truncate">
+                              ({u.email || u.username})
+                            </span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -517,13 +601,12 @@ const Notifications = () => {
                         </span>
                       )}
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          form.priority === "URGENT"
-                            ? "bg-red-100 text-red-700"
-                            : form.priority === "HIGH"
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${form.priority === "URGENT"
+                          ? "bg-red-100 text-red-700"
+                          : form.priority === "HIGH"
                             ? "bg-amber-100 text-amber-700"
                             : "bg-gray-100 text-gray-600"
-                        }`}
+                          }`}
                       >
                         {form.priority}
                       </span>
@@ -552,7 +635,7 @@ const Notifications = () => {
 
           {/* Confirmation Modal */}
           {showConfirmModal && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-fadeIn">
+            <div className="fixed inset-0 z-100 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-fadeIn">
               <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-gray-100">
                 <h3 className="text-base font-bold text-gray-900 mb-2">Confirm Notification Dispatch</h3>
                 <p className="text-xs text-gray-600 mb-4 leading-relaxed">

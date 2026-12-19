@@ -503,6 +503,15 @@ const LeadDetail = () => {
     fetchInfoPanel();
   }, [selectedCourse, id]);
 
+  // Truncate long hex/token segments in sourceDetails (e.g. "Google Ads | Lead ID: <long_hash> | Camp")
+  const formatSourceDetails = (details) => {
+    if (!details) return '-';
+    // Replace any contiguous run of 20+ hex-like characters with a truncated version
+    return details.replace(/[0-9a-f]{20,}/gi, (match) =>
+      `${match.slice(0, 8)}...${match.slice(-4)}`
+    );
+  };
+
   // Format Helpers
   const formatDate = (dateString) => {
     if (!dateString) return '-';
@@ -709,6 +718,13 @@ const LeadDetail = () => {
     leadDetails?.isRegistrationVerified ||
     leadDetails?.registrationVerified
   );
+
+  // Reverse leadSources so the latest (last) source appears first
+  const reorderedLeadSources = useMemo(() => {
+    const src = leadDetails?.leadSources;
+    if (!Array.isArray(src) || src.length === 0) return [];
+    return [...src].reverse();
+  }, [leadDetails?.leadSources]);
 
   // Multi-Source Business Logic (as defined by backend Lead entity and leadSources collection)
   const isMultiSource = useMemo(() => {
@@ -1887,10 +1903,10 @@ const LeadDetail = () => {
                   <div>
                     <div className="text-[11px] font-medium text-gray-400">Primary Source</div>
                     <div className="text-sm font-bold text-gray-900 mt-1">
-                      {leadDetails.leadSources?.[0]?.name || leadDetails.sourceDetails || 'Not specified'}
+                      {reorderedLeadSources[0]?.name || leadDetails.sourceDetails || 'Not specified'}
                     </div>
-                    {leadDetails.leadSources?.[0]?.code && (
-                      <div className="text-[10px] text-gray-400 mt-0.5">Code: {leadDetails.leadSources[0].code}</div>
+                    {reorderedLeadSources[0]?.code && (
+                      <div className="text-[10px] text-gray-400 mt-0.5">Code: {reorderedLeadSources[0].code}</div>
                     )}
                   </div>
                 )}
@@ -1898,17 +1914,20 @@ const LeadDetail = () => {
                 {canViewLeadField(hasPermission, 'sourceDetails') && (
                   <div>
                     <div className="text-[11px] font-medium text-gray-400">Source Campaign / Details</div>
-                    <div className="text-sm font-medium text-gray-700 mt-1">
-                      {leadDetails.sourceDetails || '-'}
+                    <div
+                      className="text-sm font-medium text-gray-700 mt-1 break-all"
+                      title={leadDetails.sourceDetails}
+                    >
+                      {formatSourceDetails(leadDetails.sourceDetails)}
                     </div>
                   </div>
                 )}
 
-                {canViewLeadField(hasPermission, 'leadSources') && leadDetails.leadSources?.length > 1 && (
+                {canViewLeadField(hasPermission, 'leadSources') && reorderedLeadSources.length > 1 && (
                   <div>
                     <div className="text-[11px] font-medium text-gray-400">All Associated Sources</div>
                     <div className="flex flex-wrap gap-1 mt-1">
-                      {leadDetails.leadSources.map((source, idx) => (
+                      {reorderedLeadSources.map((source, idx) => (
                         <span key={source.id || idx} className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-200 px-2 py-0.5 rounded-md">
                           {source.name}
                         </span>

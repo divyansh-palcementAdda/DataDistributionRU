@@ -288,9 +288,6 @@ const NotificationToastContainer = () => {
   return (
     <div
       className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-md transition-opacity duration-300 animate-fadeIn"
-      onClick={() => {
-        if (toasts[0]) dismissToast(toasts[0].id);
-      }}
     >
       <div className="w-full max-w-xl flex flex-col gap-3 max-h-[90vh] overflow-y-auto">
         {toasts.map((toastItem) => (

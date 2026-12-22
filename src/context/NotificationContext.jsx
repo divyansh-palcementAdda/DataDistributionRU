@@ -53,9 +53,9 @@ export const NotificationProvider = ({ children }) => {
     setToasts((prev) => prev.filter((t) => t.id !== toastId));
   }, []);
 
-  // Trigger a rich toast popup for genuinely new incoming notification
+  // Trigger a rich toast popup for genuinely new unread notification
   const triggerToast = useCallback((notif) => {
-    if (!notif || !notif.id) return;
+    if (!notif || !notif.id || notif.read) return;
     const duration = notif.priority === "URGENT" || notif.priority === "HIGH" ? 8000 : 5500;
 
     setToasts((prev) => [
@@ -142,9 +142,14 @@ export const NotificationProvider = ({ children }) => {
         setNotifications(items);
 
         if (!initialFetchDoneRef.current) {
-          // On first load, seed seen IDs so historical notifications NEVER trigger toasts
-          items.forEach((n) => {
-            if (n?.id) seenNotificationIdsRef.current.add(n.id);
+          // On first load / login, seed seen IDs and show popup for any unread notifications
+          [...items].reverse().forEach((n) => {
+            if (n?.id) {
+              seenNotificationIdsRef.current.add(n.id);
+              if (!n.read) {
+                triggerToast(n);
+              }
+            }
           });
           initialFetchDoneRef.current = true;
         } else {

@@ -3,14 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { useNotifications } from "../../context/NotificationContext";
 
 const ToastItem = ({ toastItem, onDismiss, onNavigateAndMarkRead }) => {
-  const { id, notification, duration } = toastItem;
-  const [progress, setProgress] = useState(100);
-  const [isPaused, setIsPaused] = useState(false);
+  const { id, notification } = toastItem;
   const [isEntered, setIsEntered] = useState(false);
   const [isExiting, setIsExiting] = useState(false);
-  const remainingTimeRef = useRef(duration);
-  const startTimeRef = useRef(Date.now());
-  const animationFrameRef = useRef(null);
   const closingRef = useRef(false);
 
   useEffect(() => {
@@ -26,47 +21,6 @@ const ToastItem = ({ toastItem, onDismiss, onNavigateAndMarkRead }) => {
       onDismiss(id);
     }, 280);
   }, [id, onDismiss]);
-
-  useEffect(() => {
-    startTimeRef.current = Date.now();
-
-    const updateProgress = () => {
-      if (!isPaused && !closingRef.current) {
-        const elapsed = Date.now() - startTimeRef.current;
-        const currentRemaining = Math.max(0, remainingTimeRef.current - elapsed);
-        const percent = (currentRemaining / duration) * 100;
-        setProgress(percent);
-
-        if (currentRemaining <= 0) {
-          triggerDismiss();
-          return;
-        }
-      }
-      animationFrameRef.current = requestAnimationFrame(updateProgress);
-    };
-
-    animationFrameRef.current = requestAnimationFrame(updateProgress);
-
-    return () => {
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
-  }, [duration, isPaused, triggerDismiss]);
-
-  const handleMouseEnter = () => {
-    setIsPaused(true);
-    if (animationFrameRef.current) {
-      cancelAnimationFrame(animationFrameRef.current);
-    }
-    const elapsed = Date.now() - startTimeRef.current;
-    remainingTimeRef.current = Math.max(0, remainingTimeRef.current - elapsed);
-  };
-
-  const handleMouseLeave = () => {
-    startTimeRef.current = Date.now();
-    setIsPaused(false);
-  };
 
   const getTypeIcon = (type) => {
     switch (type) {
@@ -194,8 +148,6 @@ const ToastItem = ({ toastItem, onDismiss, onNavigateAndMarkRead }) => {
 
   return (
     <div
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
       onClick={(e) => e.stopPropagation()}
       className={`pointer-events-auto relative w-full rounded-3xl overflow-hidden bg-white/75 backdrop-blur-2xl border border-white/70 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] transform-gpu ${
         theme.ring
@@ -280,54 +232,35 @@ const ToastItem = ({ toastItem, onDismiss, onNavigateAndMarkRead }) => {
       </div>
 
       {/* Footer Actions */}
-      <div className="relative z-10 px-6 pb-4 pt-1 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium">
-          <span
-            className={`inline-block w-2 h-2 rounded-full transition-colors duration-300 ${
-              isPaused ? "bg-amber-400" : "bg-emerald-400 animate-pulse"
-            }`}
-          />
-          <span>{isPaused ? "Timer paused while reading" : "Auto-dismissing"}</span>
-        </div>
+      <div className="relative z-10 px-6 pb-5 pt-1 flex items-center justify-end gap-2.5 flex-wrap">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            triggerDismiss();
+          }}
+          className="px-4 py-2 text-xs font-semibold text-slate-600 bg-white/70 hover:bg-white border border-slate-200/70 rounded-xl shadow-sm active:scale-[0.97] hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
+        >
+          Dismiss
+        </button>
 
-        <div className="flex items-center gap-2.5 ml-auto">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              triggerDismiss();
-            }}
-            className="px-4 py-2 text-xs font-semibold text-slate-600 bg-white/70 hover:bg-white border border-slate-200/70 rounded-xl shadow-sm active:scale-[0.97] hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
-          >
-            Dismiss
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateAndMarkRead(notification)}
-            className={`px-4.5 py-2 text-xs font-semibold rounded-xl active:scale-[0.97] hover:-translate-y-0.5 transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer ${theme.button}`}
-          >
-            {notification.navigationUrl ? (
-              <>
-                <span>Open Details</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                  <polyline points="12 5 19 12 12 19" />
-                </svg>
-              </>
-            ) : (
-              <span>Mark as Read</span>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Progress countdown bar */}
-      <div className="relative z-10 w-full bg-slate-200/50 h-1.5 overflow-hidden">
-        <div
-          className={`h-full transition-[width] duration-100 ease-linear ${theme.progress}`}
-          style={{ width: `${progress}%` }}
-        />
+        <button
+          type="button"
+          onClick={() => onNavigateAndMarkRead(notification)}
+          className={`px-4.5 py-2 text-xs font-semibold rounded-xl active:scale-[0.97] hover:-translate-y-0.5 transition-all duration-200 inline-flex items-center gap-1.5 cursor-pointer ${theme.button}`}
+        >
+          {notification.navigationUrl ? (
+            <>
+              <span>Open Details</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <line x1="5" y1="12" x2="19" y2="12" />
+                <polyline points="12 5 19 12 12 19" />
+              </svg>
+            </>
+          ) : (
+            <span>Mark as Read</span>
+          )}
+        </button>
       </div>
     </div>
   );

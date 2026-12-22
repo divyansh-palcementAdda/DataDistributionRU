@@ -52,6 +52,7 @@ import Notifications from "./pages/settings/Notifications";
 import CRMConfig from "./pages/settings/CRMConfig";
 import RolesAndPermissions from "./pages/settings/RolesAndPermissions";
 import EmailSettings from "./pages/settings/EmailSettings";
+import AllocationRules from "./pages/settings/AllocationRules";
 
 import Datasegregation from "./pages/Data-segregation";
 import DatasegregationDetail from "./pages/datasegregationDetail";
@@ -172,7 +173,10 @@ const Allroutes = () => {
             "SETTINGS_NOTIFICATIONS",
             "SETTINGS_PROJECT_CONFIGURATION",
             "SETTINGS_ROLES_AND_PERMISSIONS",
-            "EMAIL_LOG_VIEW"
+            "EMAIL_LOG_VIEW",
+            "LEAD_ALLOCATION_RULE_VIEW",
+            "LEAD_ALLOCATION_LOG_VIEW",
+            "LEAD_ALLOCATION_CONFIGURATION_VIEW"
           ]}>
             <Settings />
           </PermissionRoute>
@@ -200,6 +204,15 @@ const Allroutes = () => {
           <Route path="email-settings" element={
             <PermissionRoute requiredPermission="EMAIL_LOG_VIEW">
               <EmailSettings />
+            </PermissionRoute>
+          } />
+          <Route path="allocation-rules" element={
+            <PermissionRoute anyOfPermissions={[
+              "LEAD_ALLOCATION_RULE_VIEW",
+              "LEAD_ALLOCATION_LOG_VIEW",
+              "LEAD_ALLOCATION_CONFIGURATION_VIEW"
+            ]}>
+              <AllocationRules />
             </PermissionRoute>
           } />
         </Route>

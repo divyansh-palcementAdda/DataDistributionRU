@@ -324,6 +324,22 @@ const ApiRoutes = {
         exportUserPerformance: '/api/reports/user-performance/export',
         getSessions: '/api/reports/sessions',
         getActiveSession: '/api/reports/active-session',
+    },
+
+    Settings: {
+        crmConfig: '/api/settings/crm-config',
+    },
+
+    AllocationRules: {
+        list: '/api/allocation-rules',
+        byId: '/api/allocation-rules/{id}',
+        create: '/api/allocation-rules',
+        update: '/api/allocation-rules/{id}',
+        toggle: '/api/allocation-rules/{id}/toggle',
+        delete: '/api/allocation-rules/{id}',
+        logs: '/api/allocation-rules/logs',
+        exportLogs: '/api/allocation-rules/logs/export',
+        configuration: '/api/allocation-rules/configuration',
     }
 }
 

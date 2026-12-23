@@ -340,6 +340,26 @@ const ApiRoutes = {
         logs: '/api/allocation-rules/logs',
         exportLogs: '/api/allocation-rules/logs/export',
         configuration: '/api/allocation-rules/configuration',
+    },
+
+    CourseWhatsApp: {
+        messageTypes: '/api/whatsapp/message-types',
+        runtimeConfig: '/api/whatsapp/runtime-config',
+        list: '/api/whatsapp/course-messages',
+        byId: '/api/whatsapp/course-messages/{id}',
+        create: '/api/whatsapp/course-messages',
+        update: '/api/whatsapp/course-messages/{id}',
+        toggleEnabled: '/api/whatsapp/course-messages/{id}/toggle-enabled',
+        delete: '/api/whatsapp/course-messages/{id}',
+        preview: '/api/whatsapp/course-messages/preview',
+        bulkImport: '/api/whatsapp/course-messages/bulk-import',
+        bulkImportTemplate: '/api/whatsapp/course-messages/bulk-import/template',
+        bulkImportErrorFile: '/api/whatsapp/course-messages/bulk-import/{importId}/error-file',
+        prepareStudentMessages: '/api/whatsapp/leads/{leadId}/prepare',
+        recordAttempt: '/api/whatsapp/leads/{leadId}/attempts',
+        leadHistory: '/api/whatsapp/leads/{leadId}/history',
+        coursePoster: '/api/whatsapp/courses/{courseId}/poster',
+        coursePosterFile: '/api/whatsapp/courses/{courseId}/poster/file',
     }
 }
 

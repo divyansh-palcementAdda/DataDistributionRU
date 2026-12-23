@@ -76,6 +76,7 @@ const Sidebar = () => {
     { id: 'settings/notifications', label: 'Notifications' },
     { id: 'settings/crm-config', label: 'CRM Config' },
     { id: 'settings/allocation-rules', label: 'Allocation Rules & Logs' },
+    { id: 'settings/course-whatsapp', label: 'Course WhatsApp Messages' },
     { id: 'settings/roles-permissions', label: 'Roles & Permissions' },
     { id: 'settings/email-settings', label: 'Email Settings & Logs' }
   ];
@@ -102,6 +103,7 @@ const Sidebar = () => {
     'settings/notifications': 'SETTINGS_NOTIFICATIONS',
     'settings/crm-config': 'SETTINGS_PROJECT_CONFIGURATION',
     'settings/roles-permissions': 'SETTINGS_ROLES_AND_PERMISSIONS',
+    'settings/course-whatsapp': 'COURSE_WHATSAPP_MESSAGE_VIEW',
     'settings/email-settings': 'EMAIL_LOG_VIEW'
   };
 

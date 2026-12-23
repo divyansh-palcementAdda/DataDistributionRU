@@ -35,10 +35,12 @@ const CRMConfig = () => {
 
   const [switchingDays, setSwitchingDays] = useState('');
   const [defaultSwitchingDays, setDefaultSwitchingDays] = useState(15);
+  const [registrationFormUrl, setRegistrationFormUrl] = useState('');
   const [lastUpdatedMeta, setLastUpdatedMeta] = useState({ updatedAt: null, updatedBy: null });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [validationError, setValidationError] = useState('');
+  const [urlValidationError, setUrlValidationError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -56,6 +58,7 @@ const CRMConfig = () => {
         setSwitchingDays(
           serverDays !== undefined && serverDays !== null ? String(serverDays) : ''
         );
+        setRegistrationFormUrl(config.registrationFormUrl || '');
         if (config.defaultLeadAutoSwitchingDays) {
           setDefaultSwitchingDays(config.defaultLeadAutoSwitchingDays);
         }
@@ -92,6 +95,20 @@ const CRMConfig = () => {
     return '';
   };
 
+  const validateRegistrationUrl = (rawValue) => {
+    const trimmed = String(rawValue ?? '').trim();
+    if (!trimmed) return '';
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return 'Registration form URL must begin with http:// or https://.';
+      }
+      return '';
+    } catch {
+      return 'Please enter a valid registration form URL (e.g. https://university.edu/register).';
+    }
+  };
+
   const handleDaysChange = (e) => {
     const val = e.target.value;
     setSwitchingDays(val);
@@ -100,28 +117,43 @@ const CRMConfig = () => {
     }
   };
 
+  const handleRegistrationUrlChange = (e) => {
+    const val = e.target.value;
+    setRegistrationFormUrl(val);
+    if (urlValidationError) {
+      setUrlValidationError(validateRegistrationUrl(val));
+    }
+  };
+
   const handleSave = async (e) => {
     e?.preventDefault?.();
     if (!canManageConfig || saving) return;
 
     const error = validateSwitchingDays(switchingDays);
-    if (error) {
+    const urlError = validateRegistrationUrl(registrationFormUrl);
+    if (error || urlError) {
       setValidationError(error);
-      showToast(error, 'error');
+      setUrlValidationError(urlError);
+      showToast(error || urlError, 'error');
       return;
     }
 
     setValidationError('');
+    setUrlValidationError('');
     setSaving(true);
     try {
       const parsedDays = Number.parseInt(String(switchingDays).trim(), 10);
-      const updated = await updateCrmConfig({ leadAutoSwitchingDays: parsedDays });
+      const updated = await updateCrmConfig({
+        leadAutoSwitchingDays: parsedDays,
+        registrationFormUrl: String(registrationFormUrl ?? '').trim(),
+      });
       setSwitchingDays(String(updated?.leadAutoSwitchingDays ?? parsedDays));
+      setRegistrationFormUrl(updated?.registrationFormUrl ?? '');
       setLastUpdatedMeta({
         updatedAt: updated?.updatedAt || null,
         updatedBy: updated?.updatedBy || null,
       });
-      showToast('CRM lead auto-switching configuration saved.', 'success');
+      showToast('CRM configuration saved successfully.', 'success');
     } catch (err) {
       showToast(err?.message || 'Failed to save CRM configuration.', 'error');
     } finally {
@@ -181,6 +213,26 @@ const CRMConfig = () => {
               onChange={handleDaysChange}
               placeholder={`Enter switching days (default ${defaultSwitchingDays})`}
               error={validationError}
+            />
+          </div>
+
+          <div className="border border-gray-100 rounded-lg p-4 bg-gray-50/50 flex flex-col gap-3">
+            <div>
+              <h3 className="text-xs font-semibold text-gray-700 uppercase tracking-wide">
+                Student Registration Form Link (WhatsApp Messaging)
+              </h3>
+              <p className="text-xs text-gray-500 mt-1">
+                Dynamic URL injected wherever a Course WhatsApp message uses {'{{registrationFormLink}}'}. If left empty, registration form WhatsApp messages will display a configuration warning instead of sending a blank or hardcoded URL.
+              </p>
+            </div>
+
+            <CustomInput
+              label="Registration Form URL"
+              type="url"
+              value={registrationFormUrl}
+              onChange={handleRegistrationUrlChange}
+              placeholder="https://example.edu/student-registration"
+              error={urlValidationError}
             />
           </div>
 

@@ -53,6 +53,7 @@ import CRMConfig from "./pages/settings/CRMConfig";
 import RolesAndPermissions from "./pages/settings/RolesAndPermissions";
 import EmailSettings from "./pages/settings/EmailSettings";
 import AllocationRules from "./pages/settings/AllocationRules";
+import CourseWhatsAppMessages from "./pages/settings/CourseWhatsAppMessages";
 
 import Datasegregation from "./pages/Data-segregation";
 import DatasegregationDetail from "./pages/datasegregationDetail";
@@ -176,7 +177,8 @@ const Allroutes = () => {
             "EMAIL_LOG_VIEW",
             "LEAD_ALLOCATION_RULE_VIEW",
             "LEAD_ALLOCATION_LOG_VIEW",
-            "LEAD_ALLOCATION_CONFIGURATION_VIEW"
+            "LEAD_ALLOCATION_CONFIGURATION_VIEW",
+            "COURSE_WHATSAPP_MESSAGE_VIEW"
           ]}>
             <Settings />
           </PermissionRoute>
@@ -213,6 +215,11 @@ const Allroutes = () => {
               "LEAD_ALLOCATION_CONFIGURATION_VIEW"
             ]}>
               <AllocationRules />
+            </PermissionRoute>
+          } />
+          <Route path="course-whatsapp" element={
+            <PermissionRoute requiredPermission="COURSE_WHATSAPP_MESSAGE_VIEW">
+              <CourseWhatsAppMessages />
             </PermissionRoute>
           } />
         </Route>

@@ -17,6 +17,8 @@ import {
   selectDirectWhatsAppUrl,
 } from '../../Services/whatsapp/courseWhatsAppService';
 
+const EMPTY_COURSES = [];
+
 const extractList = (res) => {
   const payload = res?.data?.data ?? res?.data ?? res;
   if (Array.isArray(payload)) return payload;
@@ -29,7 +31,7 @@ const StudentWhatsAppMessagingModal = ({
   onClose,
   leadId,
   leadData,
-  availableCourses = [],
+  availableCourses = EMPTY_COURSES,
   defaultCourseId = '',
   onAfterAction,
 }) => {
@@ -62,6 +64,23 @@ const StudentWhatsAppMessagingModal = ({
   // Poster blobs & preview URLs keyed strictly by posterId (prevents cross-course collisions)
   const [posterAssets, setPosterAssets] = useState({});
   const posterUrlsRef = useRef([]);
+  const showToastRef = useRef(showToast);
+  const selectedPosterIdsRef = useRef(selectedPosterIds);
+  const skipPosterCourseIdsRef = useRef(skipPosterCourseIds);
+  const prepareRequestSeqRef = useRef(0);
+  const prevOpenKeyRef = useRef('');
+
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
+
+  useEffect(() => {
+    selectedPosterIdsRef.current = selectedPosterIds;
+  }, [selectedPosterIds]);
+
+  useEffect(() => {
+    skipPosterCourseIdsRef.current = skipPosterCourseIds;
+  }, [skipPosterCourseIds]);
 
   // Alternate Number Modal State
   const [alternateModalItem, setAlternateModalItem] = useState(null);
@@ -110,31 +129,49 @@ const StudentWhatsAppMessagingModal = ({
 
   useEffect(() => {
     if (!isOpen) {
+      prevOpenKeyRef.current = '';
+      prepareRequestSeqRef.current += 1;
       revokeAllPosterUrls();
       setPosterAssets({});
       setLightboxPoster(null);
       return;
     }
+
+    const openKey = `${effectiveLeadId || ''}:${defaultCourseId || ''}`;
+    const isFreshOpen = prevOpenKeyRef.current !== openKey;
+    prevOpenKeyRef.current = openKey;
+
+    if (availableCourses.length > 0) {
+      setCourses(availableCourses);
+    }
+
+    if (!isFreshOpen) {
+      return;
+    }
+
     setActiveTab('compose');
     setPreparedData(null);
     setSelectedPosterIds({});
     setSkipPosterCourseIds({});
     setAlternateModalItem(null);
 
+    let active = true;
     const loadInitial = async () => {
       try {
-        if (availableCourses.length > 0) {
-          setCourses(availableCourses);
-        } else {
+        if (availableCourses.length === 0) {
           const cRes = await axiosInstance.get(ApiRoutes.Dropdowns.courses);
-          setCourses(extractList(cRes));
+          if (active) {
+            setCourses(extractList(cRes));
+          }
         }
         const types = await getWhatsAppMessageTypes();
-        if (Array.isArray(types) && types.length > 0) {
+        if (active && Array.isArray(types) && types.length > 0) {
           setMessageTypes(types);
         }
       } catch (err) {
-        showToast(err?.message || 'Failed to load courses or WhatsApp message types.', 'error');
+        if (active) {
+          showToastRef.current?.(err?.message || 'Failed to load courses or WhatsApp message types.', 'error');
+        }
       }
     };
     loadInitial();
@@ -155,7 +192,11 @@ const StudentWhatsAppMessagingModal = ({
       leadData?.registrationStatus === 'MANUALLY_APPROVED' ||
       leadData?.currentStatus?.code === 'REGISTERED';
     setMessageType(isRegistered ? 'REGISTERED_MESSAGE' : 'COURSE_INTRODUCTION');
-  }, [isOpen, availableCourses, defaultCourseId, leadData, showToast, revokeAllPosterUrls]);
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, effectiveLeadId, availableCourses, defaultCourseId, leadData, revokeAllPosterUrls]);
 
   const filteredCourses = useMemo(() => {
     const query = courseSearch.trim().toLowerCase();
@@ -254,19 +295,24 @@ const StudentWhatsAppMessagingModal = ({
     };
   }, [isOpen, preparedData, revokeAllPosterUrls]);
 
+  const selectedCourseIdsKey = useMemo(() => selectedCourseIds.join(','), [selectedCourseIds]);
+
   const handlePrepareMessages = useCallback(async () => {
     if (!canPrepare || !effectiveLeadId || selectedCourseIds.length === 0 || !messageType) {
       return;
     }
+    const requestSeq = ++prepareRequestSeqRef.current;
     setPreparing(true);
     try {
-      const skipList = Object.entries(skipPosterCourseIds)
+      const currentSkipMap = skipPosterCourseIdsRef.current || {};
+      const currentSelectedPosterMap = selectedPosterIdsRef.current || {};
+      const skipList = Object.entries(currentSkipMap)
         .filter(([, skipped]) => Boolean(skipped))
         .map(([cid]) => cid);
       const selectedPayload = {};
       selectedCourseIds.forEach((cid) => {
-        if (!skipPosterCourseIds[cid] && selectedPosterIds[cid]) {
-          selectedPayload[cid] = selectedPosterIds[cid];
+        if (!currentSkipMap[cid] && currentSelectedPosterMap[cid]) {
+          selectedPayload[cid] = currentSelectedPosterMap[cid];
         }
       });
 
@@ -277,35 +323,50 @@ const StudentWhatsAppMessagingModal = ({
         skipPosterCourseIds: skipList,
         useAlternateNumber: false,
       });
+
+      if (requestSeq !== prepareRequestSeqRef.current) {
+        return;
+      }
+
       setPreparedData(data);
 
-      // Sync default selection from backend for courses the user has not overridden yet
+      // Sync default selection from backend only when a course has no existing entry
       if (Array.isArray(data?.items)) {
         setSelectedPosterIds((prev) => {
+          let changed = false;
           const next = { ...prev };
           data.items.forEach((it) => {
             if (!it?.courseId) return;
-            if (!(it.courseId in next) && !skipPosterCourseIds[it.courseId] && it.posterImageId) {
+            if (!(it.courseId in next) && !currentSkipMap[it.courseId] && it.posterImageId) {
               next[it.courseId] = it.posterImageId;
+              changed = true;
             }
           });
-          return next;
+          return changed ? next : prev;
         });
       }
     } catch (err) {
-      showToast(err?.message || 'Failed to prepare personalized WhatsApp messages.', 'error');
+      if (requestSeq === prepareRequestSeqRef.current) {
+        showToastRef.current?.(err?.message || 'Failed to prepare personalized WhatsApp messages.', 'error');
+      }
     } finally {
-      setPreparing(false);
+      if (requestSeq === prepareRequestSeqRef.current) {
+        setPreparing(false);
+      }
     }
-  }, [canPrepare, effectiveLeadId, selectedCourseIds, messageType, selectedPosterIds, skipPosterCourseIds, showToast]);
+    // Intentionally exclude selectedPosterIds/skipPosterCourseIds/showToast so poster changes never trigger re-prepare loops
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canPrepare, effectiveLeadId, selectedCourseIdsKey, messageType]);
 
   useEffect(() => {
-    if (isOpen && activeTab === 'compose' && selectedCourseIds.length > 0 && messageType && canPrepare) {
+    if (isOpen && activeTab === 'compose' && selectedCourseIdsKey && messageType && canPrepare) {
       handlePrepareMessages();
-    } else if (selectedCourseIds.length === 0) {
+    } else if (!selectedCourseIdsKey) {
+      prepareRequestSeqRef.current += 1;
       setPreparedData(null);
+      setPreparing(false);
     }
-  }, [isOpen, activeTab, selectedCourseIds, messageType, canPrepare, handlePrepareMessages]);
+  }, [isOpen, activeTab, selectedCourseIdsKey, messageType, canPrepare, handlePrepareMessages]);
 
   const loadHistory = useCallback(async () => {
     if (!canViewHistory || !effectiveLeadId) return;
@@ -314,11 +375,11 @@ const StudentWhatsAppMessagingModal = ({
       const pageData = await getStudentWhatsAppHistory(effectiveLeadId, { page: 0, size: 30 });
       setHistoryItems(Array.isArray(pageData?.content) ? pageData.content : []);
     } catch (err) {
-      showToast(err?.message || 'Failed to load WhatsApp messaging history.', 'error');
+      showToastRef.current?.(err?.message || 'Failed to load WhatsApp messaging history.', 'error');
     } finally {
       setHistoryLoading(false);
     }
-  }, [canViewHistory, effectiveLeadId, showToast]);
+  }, [canViewHistory, effectiveLeadId]);
 
   useEffect(() => {
     if (isOpen && activeTab === 'history') {

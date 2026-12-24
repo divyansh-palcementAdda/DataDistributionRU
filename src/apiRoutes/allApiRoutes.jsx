@@ -346,6 +346,7 @@ const ApiRoutes = {
         messageTypes: '/api/whatsapp/message-types',
         runtimeConfig: '/api/whatsapp/runtime-config',
         list: '/api/whatsapp/course-messages',
+        resolveTemplate: '/api/whatsapp/course-messages/resolve',
         byId: '/api/whatsapp/course-messages/{id}',
         create: '/api/whatsapp/course-messages',
         update: '/api/whatsapp/course-messages/{id}',
@@ -360,6 +361,11 @@ const ApiRoutes = {
         leadHistory: '/api/whatsapp/leads/{leadId}/history',
         coursePoster: '/api/whatsapp/courses/{courseId}/poster',
         coursePosterFile: '/api/whatsapp/courses/{courseId}/poster/file',
+        coursePosters: '/api/whatsapp/courses/{courseId}/posters',
+        coursePosterById: '/api/whatsapp/courses/{courseId}/posters/{posterId}',
+        coursePosterByIdFile: '/api/whatsapp/courses/{courseId}/posters/{posterId}/file',
+        coursePosterToggleActive: '/api/whatsapp/courses/{courseId}/posters/{posterId}/toggle-active',
+        coursePosterReplaceFile: '/api/whatsapp/courses/{courseId}/posters/{posterId}/file',
     }
 }
 

@@ -6,22 +6,19 @@ import ApiRoutes from '../../apiRoutes/allApiRoutes';
 import CustomButton from '../../component/reusable/CustomButton';
 import Toggle from '../../component/reusable/custumToggle';
 import DeleteModal from '../../component/reusable/deleteModel';
+import CoursePosterManager from '../../component/reusable/CoursePosterManager';
 import {
   bulkImportCourseWhatsAppMessages,
   createCourseWhatsAppMessage,
   deleteCourseWhatsAppMessage,
   downloadCourseWhatsAppErrorReport,
   downloadCourseWhatsAppTemplate,
-  fetchCoursePosterBlob,
-  getCoursePoster,
   getCourseWhatsAppMessages,
   getWhatsAppMessageTypes,
   getWhatsAppRuntimeConfig,
   previewCourseWhatsAppMessage,
-  removeCoursePoster,
   toggleCourseWhatsAppMessageEnabled,
   updateCourseWhatsAppMessage,
-  uploadCoursePoster,
 } from '../../Services/whatsapp/courseWhatsAppService';
 
 const PLACEHOLDER_CHIPS = [
@@ -36,7 +33,9 @@ const PLACEHOLDER_CHIPS = [
 
 const EMPTY_FORM = {
   id: null,
+  scope: 'COURSE',
   courseId: '',
+  previewCourseId: '',
   programId: '',
   messageType: 'COURSE_INTRODUCTION',
   title: '',
@@ -61,11 +60,30 @@ const CourseWhatsAppMessages = () => {
   const canUpdate = hasPermission('COURSE_WHATSAPP_MESSAGE_UPDATE');
   const canDelete = hasPermission('COURSE_WHATSAPP_MESSAGE_DELETE');
   const canBulkImport = hasPermission('COURSE_WHATSAPP_MESSAGE_BULK_IMPORT');
-  const canManagePoster =
+  const canManageGlobal = hasPermission('WHATSAPP_TEMPLATE_GLOBAL_MANAGE');
+  const canViewPosters =
+    canView ||
+    hasPermission('COURSE_POSTER_VIEW') ||
+    hasPermission('COURSE_IMAGE_VIEW');
+  const canUploadPosters =
     canCreate ||
     canUpdate ||
+    hasPermission('COURSE_POSTER_UPLOAD') ||
     hasPermission('COURSE_IMAGE_UPLOAD') ||
     hasPermission('COURSE_UPDATE');
+  const canUpdatePosters =
+    canUpdate ||
+    hasPermission('COURSE_POSTER_UPDATE') ||
+    hasPermission('COURSE_IMAGE_UPDATE') ||
+    hasPermission('COURSE_UPDATE');
+  const canDeletePosters =
+    canDelete ||
+    hasPermission('COURSE_POSTER_DELETE') ||
+    hasPermission('COURSE_IMAGE_DELETE') ||
+    hasPermission('COURSE_UPDATE');
+
+  const [activeSection, setActiveSection] = useState('templates'); // 'templates' | 'posters'
+  const [posterGalleryCourseId, setPosterGalleryCourseId] = useState('');
 
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -81,6 +99,7 @@ const CourseWhatsAppMessages = () => {
 
   const [filters, setFilters] = useState({
     search: '',
+    scope: '',
     programId: '',
     courseId: '',
     messageType: '',
@@ -104,10 +123,7 @@ const CourseWhatsAppMessages = () => {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
 
-  // Course Poster state (for form modal & dedicated poster manager modal)
-  const [posterInfo, setPosterInfo] = useState(null);
-  const [posterPreviewUrl, setPosterPreviewUrl] = useState(null);
-  const [posterBusy, setPosterBusy] = useState(false);
+  // Dedicated Course Poster Modal state
   const [posterModalCourse, setPosterModalCourse] = useState(null);
 
   const loadMetadata = useCallback(async () => {
@@ -147,6 +163,7 @@ const CourseWhatsAppMessages = () => {
         page,
         size,
         search: filters.search,
+        scope: filters.scope,
         programId: filters.programId,
         courseId: filters.courseId,
         messageType: filters.messageType,
@@ -170,95 +187,20 @@ const CourseWhatsAppMessages = () => {
     fetchMessages();
   }, [fetchMessages]);
 
-  const loadCoursePosterPreview = useCallback(async (targetCourseId) => {
-    setPosterPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
-    if (!targetCourseId) {
-      setPosterInfo(null);
-      return;
-    }
-    try {
-      const info = await getCoursePoster(targetCourseId);
-      setPosterInfo(info);
-      if (info?.hasPoster) {
-        const blob = await fetchCoursePosterBlob(targetCourseId);
-        if (blob) {
-          setPosterPreviewUrl(URL.createObjectURL(blob));
-        }
-      }
-    } catch {
-      setPosterInfo(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (posterPreviewUrl) {
-        URL.revokeObjectURL(posterPreviewUrl);
-      }
-    };
-  }, [posterPreviewUrl]);
-
-  useEffect(() => {
-    if (isFormOpen && formData.courseId) {
-      loadCoursePosterPreview(formData.courseId);
-    } else if (!isFormOpen && !posterModalCourse) {
-      setPosterInfo(null);
-    }
-  }, [isFormOpen, formData.courseId, posterModalCourse, loadCoursePosterPreview]);
-
-  const handleUploadPosterFile = async (targetCourseId, file) => {
-    if (!targetCourseId || !file) return;
-    const allowed = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
-    if (!allowed.includes((file.type || '').toLowerCase())) {
-      showToast('Unsupported file type. Please upload PNG, JPG, JPEG, or WEBP image.', 'error');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('Poster image size must not exceed 5 MB.', 'error');
-      return;
-    }
-    setPosterBusy(true);
-    try {
-      await uploadCoursePoster(targetCourseId, file);
-      showToast('Course poster uploaded successfully.', 'success');
-      await loadCoursePosterPreview(targetCourseId);
-      fetchMessages();
-    } catch (err) {
-      showToast(err?.message || 'Failed to upload course poster.', 'error');
-    } finally {
-      setPosterBusy(false);
-    }
-  };
-
-  const handleRemovePoster = async (targetCourseId) => {
-    if (!targetCourseId) return;
-    setPosterBusy(true);
-    try {
-      await removeCoursePoster(targetCourseId);
-      showToast('Course poster removed successfully.', 'success');
-      await loadCoursePosterPreview(targetCourseId);
-      fetchMessages();
-    } catch (err) {
-      showToast(err?.message || 'Failed to remove course poster.', 'error');
-    } finally {
-      setPosterBusy(false);
-    }
-  };
-
-  const openCreateModal = () => {
-    setFormData(EMPTY_FORM);
+  const openCreateModal = (defaultScope = 'COURSE') => {
+    const resolvedScope = defaultScope === 'GLOBAL' && canManageGlobal ? 'GLOBAL' : 'COURSE';
+    setFormData({ ...EMPTY_FORM, scope: resolvedScope });
     setPreviewResult(null);
-    setPosterInfo(null);
     setIsFormOpen(true);
   };
 
   const openEditModal = (row) => {
+    const rowScope = row.scope || (row.courseId ? 'COURSE' : 'GLOBAL');
     setFormData({
       id: row.id,
+      scope: rowScope,
       courseId: row.courseId || '',
+      previewCourseId: '',
       programId: row.programId || '',
       messageType: row.messageType || 'COURSE_INTRODUCTION',
       title: row.title || '',
@@ -284,9 +226,10 @@ const CourseWhatsAppMessages = () => {
     }
     setPreviewLoading(true);
     try {
+      const targetCourseId = formData.scope === 'GLOBAL' ? (formData.previewCourseId || null) : (formData.courseId || null);
       const res = await previewCourseWhatsAppMessage({
-        courseId: formData.courseId || null,
-        programId: formData.programId || null,
+        courseId: targetCourseId,
+        programId: formData.scope === 'GLOBAL' ? null : (formData.programId || null),
         messageType: formData.messageType || null,
         messageBody: formData.messageBody,
       });
@@ -300,8 +243,13 @@ const CourseWhatsAppMessages = () => {
 
   const handleSaveForm = async (e) => {
     e?.preventDefault?.();
-    if (!formData.courseId) {
-      showToast('Please select a course.', 'error');
+    const isGlobal = formData.scope === 'GLOBAL';
+    if (!isGlobal && !formData.courseId) {
+      showToast('Please select a course for a course-specific template.', 'error');
+      return;
+    }
+    if (isGlobal && !canManageGlobal) {
+      showToast('You do not have permission to manage global WhatsApp templates.', 'error');
       return;
     }
     if (!formData.messageType) {
@@ -316,8 +264,9 @@ const CourseWhatsAppMessages = () => {
     setSaving(true);
     try {
       const payload = {
-        courseId: formData.courseId,
-        programId: formData.programId || null,
+        scope: isGlobal ? 'GLOBAL' : 'COURSE',
+        courseId: isGlobal ? null : formData.courseId,
+        programId: isGlobal ? null : (formData.programId || null),
         messageType: formData.messageType,
         title: formData.title?.trim() || null,
         messageBody: formData.messageBody,
@@ -402,32 +351,64 @@ const CourseWhatsAppMessages = () => {
   return (
     <div className="space-y-4 animate-fadeIn">
       {/* Header */}
-      <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-bold text-gray-900">Course WhatsApp Messages</h2>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Configure journey-stage WhatsApp message templates per course using live Course Master, Fee, Duration, Assigned Counselor, and Registration Link placeholders.
-          </p>
+      <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-gray-900">Course WhatsApp Messages &amp; Posters</h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Manage reusable Global templates for all courses, Course-specific overrides, and multiple Course Posters independently.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {canBulkImport && (
+              <CustomButton
+                variant="secondary"
+                onClick={() => {
+                  setSelectedFile(null);
+                  setImportResult(null);
+                  setIsImportOpen(true);
+                }}
+                className="text-xs"
+              >
+                Bulk Excel Import
+              </CustomButton>
+            )}
+            {canCreate && canManageGlobal && (
+              <CustomButton variant="secondary" onClick={() => openCreateModal('GLOBAL')} className="text-xs">
+                + Add Global Template
+              </CustomButton>
+            )}
+            {canCreate && (
+              <CustomButton variant="primary" onClick={() => openCreateModal('COURSE')} className="text-xs">
+                + Add Course Template
+              </CustomButton>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {canBulkImport && (
-            <CustomButton
-              variant="secondary"
-              onClick={() => {
-                setSelectedFile(null);
-                setImportResult(null);
-                setIsImportOpen(true);
-              }}
-              className="text-xs"
+        <div className="flex gap-2 border-t border-gray-100 pt-3">
+          <button
+            type="button"
+            onClick={() => setActiveSection('templates')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border ${activeSection === 'templates'
+              ? 'bg-blue-600 text-white border-blue-600'
+              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+              }`}
+          >
+            Message Templates (Global &amp; Course)
+          </button>
+          {canViewPosters && (
+            <button
+              type="button"
+              onClick={() => setActiveSection('posters')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border ${activeSection === 'posters'
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                }`}
             >
-              Bulk Excel Import
-            </CustomButton>
-          )}
-          {canCreate && (
-            <CustomButton variant="primary" onClick={openCreateModal} className="text-xs">
-              + Add Course Message
-            </CustomButton>
+              Course Posters Gallery
+            </button>
           )}
         </div>
       </div>
@@ -435,8 +416,8 @@ const CourseWhatsAppMessages = () => {
       {/* Registration Link Runtime Config Notice */}
       <div
         className={`rounded-xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3 ${runtimeConfig.registrationFormConfigured
-            ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-            : 'bg-amber-50 border-amber-200 text-amber-900'
+          ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+          : 'bg-amber-50 border-amber-200 text-amber-900'
           }`}
       >
         <div>
@@ -458,8 +439,21 @@ const CourseWhatsAppMessages = () => {
         </button>
       </div>
 
+      {activeSection === 'posters' ? (
+        <CoursePosterManager
+          courseId={posterGalleryCourseId}
+          courseName={courses.find((c) => String(c.id) === String(posterGalleryCourseId))?.courseName || ''}
+          courses={courses}
+          onCourseChange={(cid) => setPosterGalleryCourseId(cid)}
+          onPostersChanged={fetchMessages}
+          canUpload={canUploadPosters}
+          canUpdate={canUpdatePosters}
+          canDelete={canDeletePosters}
+        />
+      ) : (
+        <>
       {/* Filter Bar */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
         <input
           type="text"
           value={filters.search}
@@ -467,9 +461,22 @@ const CourseWhatsAppMessages = () => {
             setPage(0);
             setFilters((prev) => ({ ...prev, search: e.target.value }));
           }}
-          placeholder="Search course, program, message..."
+          placeholder="Search title, course, message..."
           className="border border-gray-300 rounded-lg px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
+
+        <select
+          value={filters.scope}
+          onChange={(e) => {
+            setPage(0);
+            setFilters((prev) => ({ ...prev, scope: e.target.value }));
+          }}
+          className="border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="">All Scopes</option>
+          <option value="GLOBAL">Global (All Courses)</option>
+          <option value="COURSE">Course Specific</option>
+        </select>
 
         <select
           value={filters.programId}
@@ -539,10 +546,10 @@ const CourseWhatsAppMessages = () => {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200 text-gray-600 uppercase text-[11px] tracking-wider">
-                <th className="py-3 px-4">Course</th>
+                <th className="py-3 px-4">Scope &amp; Course</th>
                 <th className="py-3 px-4">Program</th>
                 <th className="py-3 px-4">Message Type</th>
-                <th className="py-3 px-4">Poster</th>
+                <th className="py-3 px-4">Posters</th>
                 <th className="py-3 px-4">Fee / Duration</th>
                 <th className="py-3 px-4">Message Body</th>
                 <th className="py-3 px-4">Status</th>
@@ -559,18 +566,37 @@ const CourseWhatsAppMessages = () => {
               ) : messages.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center text-gray-500">
-                    No Course WhatsApp messages configured for the current filters.
+                    No WhatsApp message templates configured for the current filters.
                   </td>
                 </tr>
               ) : (
-                messages.map((row) => (
+                messages.map((row) => {
+                  const isGlobalRow = row.scope === 'GLOBAL' || !row.courseId;
+                  const canEditRow = canUpdate && (!isGlobalRow || canManageGlobal);
+                  const canDeleteRow = canDelete && (!isGlobalRow || canManageGlobal);
+                  const posterCount = Number(row.activePosterCount || (row.hasPoster ? 1 : 0));
+                  return (
                   <tr key={row.id} className="hover:bg-gray-50/70 transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-gray-900">{row.courseName}</div>
-                      {row.courseCode && <div className="text-[11px] text-gray-400">{row.courseCode}</div>}
+                      <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${isGlobalRow
+                            ? 'bg-purple-50 text-purple-700 border-purple-200'
+                            : 'bg-sky-50 text-sky-700 border-sky-200'
+                            }`}
+                        >
+                          {isGlobalRow ? 'GLOBAL (All Courses)' : 'COURSE SPECIFIC'}
+                        </span>
+                      </div>
+                      <div className="font-semibold text-gray-900">
+                        {isGlobalRow ? (row.title || 'All Existing & Future Courses') : row.courseName}
+                      </div>
+                      {!isGlobalRow && row.courseCode && <div className="text-[11px] text-gray-400">{row.courseCode}</div>}
                     </td>
                     <td className="py-3 px-4 text-gray-700">
-                      {row.programName || (Array.isArray(row.programs) && row.programs.length > 0 ? row.programs.join(', ') : '-')}
+                      {isGlobalRow
+                        ? <span className="text-[11px] text-gray-500">Dynamic per course</span>
+                        : (row.programName || (Array.isArray(row.programs) && row.programs.length > 0 ? row.programs.join(', ') : '-'))}
                     </td>
                     <td className="py-3 px-4">
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
@@ -578,29 +604,43 @@ const CourseWhatsAppMessages = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPosterModalCourse({ courseId: row.courseId, courseName: row.courseName });
-                          loadCoursePosterPreview(row.courseId);
-                        }}
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${row.hasPoster
+                      {isGlobalRow ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('posters')}
+                          className="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 cursor-pointer"
+                        >
+                          Manage Course Posters
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setPosterModalCourse({ courseId: row.courseId, courseName: row.courseName })}
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${posterCount > 0
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                             : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
-                          }`}
-                      >
-                        {row.hasPoster ? 'Poster Ready' : 'Upload Poster'}
-                      </button>
+                            }`}
+                        >
+                          {posterCount > 0 ? `${posterCount} Poster${posterCount === 1 ? '' : 's'}` : 'Upload Posters'}
+                        </button>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-gray-600 whitespace-nowrap">
-                      <div>{row.courseFees || 'Fee N/A'}</div>
-                      <div className="text-[11px] text-gray-400">{row.courseDuration || 'Duration N/A'}</div>
+                      {isGlobalRow ? (
+                        <span className="text-[11px] text-gray-400">Resolved dynamically</span>
+                      ) : (
+                        <>
+                          <div>{row.courseFees || 'Fee N/A'}</div>
+                          <div className="text-[11px] text-gray-400">{row.courseDuration || 'Duration N/A'}</div>
+                        </>
+                      )}
                     </td>
                     <td className="py-3 px-4 max-w-md">
+                      {row.title && !isGlobalRow && <div className="text-[11px] font-semibold text-gray-800 mb-0.5">{row.title}</div>}
                       <p className="text-gray-700 line-clamp-2 whitespace-pre-wrap">{row.messageBody}</p>
                     </td>
                     <td className="py-3 px-4">
-                      {canUpdate ? (
+                      {canEditRow ? (
                         <Toggle checked={Boolean(row.enabled)} onChange={() => handleToggleEnabled(row)} />
                       ) : (
                         <span className={row.enabled ? 'text-emerald-600 font-semibold' : 'text-gray-400'}>
@@ -609,7 +649,7 @@ const CourseWhatsAppMessages = () => {
                       )}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                      {canUpdate && (
+                      {canEditRow && (
                         <button
                           type="button"
                           onClick={() => openEditModal(row)}
@@ -618,7 +658,7 @@ const CourseWhatsAppMessages = () => {
                           Edit
                         </button>
                       )}
-                      {canDelete && (
+                      {canDeleteRow && (
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(row)}
@@ -629,7 +669,8 @@ const CourseWhatsAppMessages = () => {
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -663,6 +704,8 @@ const CourseWhatsAppMessages = () => {
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* Create / Edit Modal */}
       {isFormOpen && (
@@ -671,10 +714,10 @@ const CourseWhatsAppMessages = () => {
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-gray-900">
-                  {formData.id ? 'Edit Course WhatsApp Message' : 'Create Course WhatsApp Message'}
+                  {formData.id ? 'Edit WhatsApp Template' : 'Create WhatsApp Template'}
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Bind a WhatsApp message template to a canonical Course Master entry and journey stage.
+                  Configure a Global template (all courses) or Course-specific override. Course posters are managed independently.
                 </p>
               </div>
               <button
@@ -687,39 +730,94 @@ const CourseWhatsAppMessages = () => {
             </div>
 
             <form onSubmit={handleSaveForm} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Course *</label>
-                  <select
-                    value={formData.courseId}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, courseId: e.target.value }))}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
-                    required
+              {/* Template Scope Switcher */}
+              <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 space-y-2">
+                <label className="block text-xs font-semibold text-gray-700">Template Scope *</label>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={!canManageGlobal}
+                    onClick={() => setFormData((prev) => ({ ...prev, scope: 'GLOBAL', courseId: '', programId: '' }))}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-50 ${formData.scope === 'GLOBAL'
+                      ? 'bg-purple-600 text-white border-purple-600'
+                      : 'bg-white text-gray-700 border-gray-300'
+                      }`}
                   >
-                    <option value="">Select Course...</option>
-                    {courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.courseName || c.name || c.label}
-                      </option>
-                    ))}
-                  </select>
+                    Global — All Existing &amp; Future Courses
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev) => ({ ...prev, scope: 'COURSE' }))}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${formData.scope === 'COURSE'
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-gray-700 border-gray-300'
+                      }`}
+                  >
+                    Course Specific (Override)
+                  </button>
                 </div>
+                <p className="text-[11px] text-gray-500">
+                  {formData.scope === 'GLOBAL'
+                    ? 'Applies to every existing and future course unless a course has an active course-specific template for the same stage.'
+                    : 'Applies only to the selected course and takes precedence over any Global template for the same stage.'}
+                </p>
+              </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Program (Optional)</label>
-                  <select
-                    value={formData.programId}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, programId: e.target.value }))}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="">Auto-detect from Course Master</option>
-                    {programs.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name || p.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {formData.scope === 'COURSE' ? (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Course *</label>
+                      <select
+                        value={formData.courseId}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, courseId: e.target.value }))}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
+                        required
+                      >
+                        <option value="">Select Course...</option>
+                        {courses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.courseName || c.name || c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Program (Optional)</label>
+                      <select
+                        value={formData.programId}
+                        onChange={(e) => setFormData((prev) => ({ ...prev, programId: e.target.value }))}
+                        className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
+                      >
+                        <option value="">Auto-detect from Course Master</option>
+                        {programs.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name || p.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                ) : (
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Sample Course for Live Variable Preview (Optional)
+                    </label>
+                    <select
+                      value={formData.previewCourseId}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, previewCourseId: e.target.value }))}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
+                    >
+                      <option value="">Use generic sample placeholders</option>
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.courseName || c.name || c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-1">Message Type *</label>
@@ -800,8 +898,8 @@ const CourseWhatsAppMessages = () => {
               {previewResult && (
                 <div
                   className={`rounded-xl border p-4 text-xs space-y-2 ${previewResult.valid
-                      ? 'bg-emerald-50/70 border-emerald-200'
-                      : 'bg-rose-50 border-rose-200'
+                    ? 'bg-emerald-50/70 border-emerald-200'
+                    : 'bg-rose-50 border-rose-200'
                     }`}
                 >
                   <div className="font-semibold text-gray-800">
@@ -825,66 +923,9 @@ const CourseWhatsAppMessages = () => {
                   Cancel
                 </CustomButton>
                 <CustomButton type="submit" variant="primary" disabled={saving} className="text-xs">
-                  {saving ? 'Saving...' : formData.id ? 'Update Message' : 'Create Message'}
+                  {saving ? 'Saving...' : formData.id ? 'Update Template' : 'Create Template'}
                 </CustomButton>
               </div>
-
-              {/* Inline Course Poster Section */}
-              {formData.courseId && (
-                <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/60 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wide">
-                        Course Poster Image
-                      </h4>
-                      <p className="text-[11px] text-gray-500">
-                        PNG, JPG, JPEG, or WEBP (max 5 MB). Shown alongside all WhatsApp messages for this course.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-4">
-                    {posterPreviewUrl ? (
-                      <img
-                        src={posterPreviewUrl}
-                        alt={posterInfo?.displayName || 'Course Poster'}
-                        className="w-24 h-24 rounded-lg object-cover border border-gray-300 bg-white"
-                      />
-                    ) : (
-                      <div className="w-24 h-24 rounded-lg border border-dashed border-gray-300 bg-white flex items-center justify-center text-[11px] text-gray-400 text-center px-2">
-                        No Poster Uploaded
-                      </div>
-                    )}
-                    {canManagePoster && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <label className="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-100 cursor-pointer">
-                          {posterBusy ? 'Uploading...' : posterInfo?.hasPoster ? 'Replace Poster' : 'Upload Poster'}
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/jpg,image/webp"
-                            disabled={posterBusy}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (file) handleUploadPosterFile(formData.courseId, file);
-                            }}
-                            className="hidden"
-                          />
-                        </label>
-                        {posterInfo?.hasPoster && (
-                          <button
-                            type="button"
-                            disabled={posterBusy}
-                            onClick={() => handleRemovePoster(formData.courseId)}
-                            className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                          >
-                            Remove Poster
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
             </form>
           </div>
         </div>
@@ -1035,14 +1076,16 @@ const CourseWhatsAppMessages = () => {
         message={`Are you sure you want to delete the "${deleteTarget?.messageTypeDisplay || ''}" WhatsApp message for "${deleteTarget?.courseName || ''}"?`}
       />
 
-      {/* Dedicated Course Poster Modal */}
+      {/* Dedicated Multi-Poster Course Modal */}
       {posterModalCourse && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 z-100 bg-black/45 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div>
-                <h3 className="text-base font-bold text-gray-900">Course Poster Image</h3>
-                <p className="text-xs text-gray-500">{posterModalCourse.courseName}</p>
+                <h3 className="text-base font-bold text-gray-900">Manage Course Posters — {posterModalCourse.courseName}</h3>
+                <p className="text-xs text-gray-500">
+                  Upload, organize, toggle active status, replace, or delete posters for this course. Any active poster can be chosen with any template.
+                </p>
               </div>
               <button
                 type="button"
@@ -1053,50 +1096,16 @@ const CourseWhatsAppMessages = () => {
               </button>
             </div>
 
-            {posterPreviewUrl ? (
-              <div className="border border-gray-200 rounded-xl p-2 bg-gray-50 flex justify-center">
-                <img
-                  src={posterPreviewUrl}
-                  alt={posterInfo?.displayName || posterModalCourse.courseName}
-                  className="max-h-64 rounded-lg object-contain"
-                />
-              </div>
-            ) : (
-              <div className="border-2 border-dashed border-gray-200 rounded-xl p-8 text-center text-xs text-gray-500">
-                No Course Poster uploaded yet. Counselors can still send text-only WhatsApp messages.
-              </div>
-            )}
+            <CoursePosterManager
+              courseId={posterModalCourse.courseId}
+              courseName={posterModalCourse.courseName}
+              onPostersChanged={fetchMessages}
+              canUpload={canUploadPosters}
+              canUpdate={canUpdatePosters}
+              canDelete={canDeletePosters}
+            />
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
-              {canManagePoster ? (
-                <div className="flex flex-wrap gap-2">
-                  <label className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer">
-                    {posterBusy ? 'Uploading...' : posterInfo?.hasPoster ? 'Replace Poster' : 'Upload Poster'}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/jpg,image/webp"
-                      disabled={posterBusy}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (file) handleUploadPosterFile(posterModalCourse.courseId, file);
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-                  {posterInfo?.hasPoster && (
-                    <button
-                      type="button"
-                      disabled={posterBusy}
-                      onClick={() => handleRemovePoster(posterModalCourse.courseId)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                    >
-                      Remove Poster
-                    </button>
-                  )}
-                </div>
-              ) : <span />}
-
+            <div className="flex justify-end pt-2 border-t border-gray-100">
               <CustomButton type="button" variant="secondary" onClick={() => setPosterModalCourse(null)} className="text-xs">
                 Close
               </CustomButton>

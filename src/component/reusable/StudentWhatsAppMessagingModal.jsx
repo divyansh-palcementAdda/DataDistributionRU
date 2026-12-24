@@ -54,7 +54,12 @@ const StudentWhatsAppMessagingModal = ({
   const [preparing, setPreparing] = useState(false);
   const [preparedData, setPreparedData] = useState(null);
 
-  // Per-course poster blobs & preview URLs keyed strictly by courseId
+  // Per-course selected poster ID & text-only skip flag (independent of template/messageType)
+  const [selectedPosterIds, setSelectedPosterIds] = useState({});
+  const [skipPosterCourseIds, setSkipPosterCourseIds] = useState({});
+  const [lightboxPoster, setLightboxPoster] = useState(null);
+
+  // Poster blobs & preview URLs keyed strictly by posterId (prevents cross-course collisions)
   const [posterAssets, setPosterAssets] = useState({});
   const posterUrlsRef = useRef([]);
 
@@ -107,10 +112,13 @@ const StudentWhatsAppMessagingModal = ({
     if (!isOpen) {
       revokeAllPosterUrls();
       setPosterAssets({});
+      setLightboxPoster(null);
       return;
     }
     setActiveTab('compose');
     setPreparedData(null);
+    setSelectedPosterIds({});
+    setSkipPosterCourseIds({});
     setAlternateModalItem(null);
 
     const loadInitial = async () => {
@@ -180,7 +188,7 @@ const StudentWhatsAppMessagingModal = ({
     setPreparedData(null);
   };
 
-  // Load authenticated poster image blobs isolated strictly per courseId
+  // Load authenticated poster image blobs for every available poster across selected courses
   useEffect(() => {
     if (!isOpen || !preparedData?.items?.length) return;
     let active = true;
@@ -188,24 +196,49 @@ const StudentWhatsAppMessagingModal = ({
     const loadPosters = async () => {
       const nextMap = {};
       const createdUrls = [];
-      await Promise.all(
-        preparedData.items.map(async (item) => {
-          if (!item?.hasPoster || !item?.courseId) return;
-          try {
-            const blob = await fetchCoursePosterBlob(item.courseId);
-            if (!active || !blob) return;
-            const objectUrl = URL.createObjectURL(blob);
-            createdUrls.push(objectUrl);
-            nextMap[item.courseId] = {
-              blob,
-              objectUrl,
-              fileName: item.posterFileName || `${item.courseCode || 'course'}-poster.png`,
-            };
-          } catch {
-            // Leave course entry without blob preview cleanly
-          }
-        })
-      );
+      const tasks = [];
+
+      preparedData.items.forEach((item) => {
+        if (!item?.courseId) return;
+        const gallery = Array.isArray(item.availablePosters) && item.availablePosters.length > 0
+          ? item.availablePosters
+          : (item.hasPoster && item.posterImageId
+              ? [{
+                  id: item.posterImageId,
+                  posterImageId: item.posterImageId,
+                  displayName: item.posterDisplayName,
+                  fileName: item.posterFileName,
+                }]
+              : []);
+
+        gallery.forEach((poster) => {
+          const pid = poster?.id || poster?.posterImageId;
+          if (!pid) return;
+          tasks.push(
+            (async () => {
+              try {
+                const blob = await fetchCoursePosterBlob(item.courseId, pid);
+                if (!active || !blob) return;
+                const objectUrl = URL.createObjectURL(blob);
+                createdUrls.push(objectUrl);
+                nextMap[pid] = {
+                  blob,
+                  objectUrl,
+                  courseId: item.courseId,
+                  displayName: poster.displayName || poster.fileName || `${item.courseName} Poster`,
+                  description: poster.description || '',
+                  category: poster.category || '',
+                  fileName: poster.fileName || item.posterFileName || `${item.courseCode || 'course'}-poster.png`,
+                };
+              } catch {
+                // Leave poster entry unloaded cleanly
+              }
+            })()
+          );
+        });
+      });
+
+      await Promise.all(tasks);
       if (active) {
         revokeAllPosterUrls();
         posterUrlsRef.current = createdUrls;
@@ -227,18 +260,44 @@ const StudentWhatsAppMessagingModal = ({
     }
     setPreparing(true);
     try {
+      const skipList = Object.entries(skipPosterCourseIds)
+        .filter(([, skipped]) => Boolean(skipped))
+        .map(([cid]) => cid);
+      const selectedPayload = {};
+      selectedCourseIds.forEach((cid) => {
+        if (!skipPosterCourseIds[cid] && selectedPosterIds[cid]) {
+          selectedPayload[cid] = selectedPosterIds[cid];
+        }
+      });
+
       const data = await prepareStudentWhatsAppMessages(effectiveLeadId, {
         courseIds: selectedCourseIds,
         messageType,
+        selectedPosterIds: selectedPayload,
+        skipPosterCourseIds: skipList,
         useAlternateNumber: false,
       });
       setPreparedData(data);
+
+      // Sync default selection from backend for courses the user has not overridden yet
+      if (Array.isArray(data?.items)) {
+        setSelectedPosterIds((prev) => {
+          const next = { ...prev };
+          data.items.forEach((it) => {
+            if (!it?.courseId) return;
+            if (!(it.courseId in next) && !skipPosterCourseIds[it.courseId] && it.posterImageId) {
+              next[it.courseId] = it.posterImageId;
+            }
+          });
+          return next;
+        });
+      }
     } catch (err) {
       showToast(err?.message || 'Failed to prepare personalized WhatsApp messages.', 'error');
     } finally {
       setPreparing(false);
     }
-  }, [canPrepare, effectiveLeadId, selectedCourseIds, messageType, showToast]);
+  }, [canPrepare, effectiveLeadId, selectedCourseIds, messageType, selectedPosterIds, skipPosterCourseIds, showToast]);
 
   useEffect(() => {
     if (isOpen && activeTab === 'compose' && selectedCourseIds.length > 0 && messageType && canPrepare) {
@@ -267,17 +326,55 @@ const StudentWhatsAppMessagingModal = ({
     }
   }, [isOpen, activeTab, loadHistory]);
 
-  const getPosterAsset = (courseId) => posterAssets?.[courseId] || null;
+  const resolveSelectedPosterForItem = (item) => {
+    if (!item?.courseId) return null;
+    if (skipPosterCourseIds[item.courseId]) return null;
+    const chosenId = selectedPosterIds[item.courseId] ?? item.posterImageId ?? null;
+    if (!chosenId) return null;
+    const gallery = Array.isArray(item.availablePosters) ? item.availablePosters : [];
+    const matchedMeta = gallery.find((p) => (p.id || p.posterImageId) === chosenId);
+    if (matchedMeta) return matchedMeta;
+    if (item.posterImageId === chosenId) {
+      return {
+        id: item.posterImageId,
+        posterImageId: item.posterImageId,
+        displayName: item.posterDisplayName,
+        fileName: item.posterFileName,
+      };
+    }
+    return null;
+  };
+
+  const getPosterAsset = (item) => {
+    const selectedMeta = resolveSelectedPosterForItem(item);
+    const pid = selectedMeta?.id || selectedMeta?.posterImageId;
+    if (!pid) return null;
+    return posterAssets?.[pid] || null;
+  };
+
+  const handleSelectPoster = (courseId, posterId) => {
+    setSkipPosterCourseIds((prev) => ({ ...prev, [courseId]: false }));
+    setSelectedPosterIds((prev) => ({ ...prev, [courseId]: posterId }));
+  };
+
+  const handleClearPosterForCourse = (courseId) => {
+    setSkipPosterCourseIds((prev) => ({ ...prev, [courseId]: true }));
+    setSelectedPosterIds((prev) => {
+      const next = { ...prev };
+      delete next[courseId];
+      return next;
+    });
+  };
 
   const handleCopyPoster = async (item) => {
-    const asset = getPosterAsset(item.courseId);
+    const asset = getPosterAsset(item);
     if (!asset?.blob) {
-      showToast('Course poster image is not loaded yet.', 'error');
+      showToast('Course poster image is not selected or loaded yet.', 'error');
       return false;
     }
     try {
       await copyImageBlobToClipboard(asset.blob);
-      showToast(`Poster for ${item.courseName} copied to clipboard! Paste (Ctrl+V) in WhatsApp chat.`, 'success');
+      showToast(`Poster "${asset.displayName || item.courseName}" copied to clipboard! Paste (Ctrl+V) in WhatsApp chat.`, 'success');
       return true;
     } catch (err) {
       showToast(err?.message || 'Could not copy image to clipboard. Try Download Poster instead.', 'warning');
@@ -286,9 +383,9 @@ const StudentWhatsAppMessagingModal = ({
   };
 
   const handleDownloadPoster = (item) => {
-    const asset = getPosterAsset(item.courseId);
+    const asset = getPosterAsset(item);
     if (!asset?.blob) {
-      showToast('Course poster image is not loaded yet.', 'error');
+      showToast('Course poster image is not selected or loaded yet.', 'error');
       return;
     }
     downloadBlobAsFile(asset.blob, asset.fileName);
@@ -296,7 +393,7 @@ const StudentWhatsAppMessagingModal = ({
   };
 
   const canNativeShareFile = (item) => {
-    const asset = getPosterAsset(item?.courseId);
+    const asset = getPosterAsset(item);
     if (!asset?.blob || typeof navigator === 'undefined' || typeof navigator.canShare !== 'function') {
       return false;
     }
@@ -309,7 +406,7 @@ const StudentWhatsAppMessagingModal = ({
   };
 
   const handleNativeShare = async (item) => {
-    const asset = getPosterAsset(item?.courseId);
+    const asset = getPosterAsset(item);
     if (!asset?.blob) return;
     try {
       const file = new File([asset.blob], asset.fileName, { type: asset.blob.type || 'image/png' });
@@ -346,8 +443,11 @@ const StudentWhatsAppMessagingModal = ({
       return;
     }
 
+    const selectedPoster = resolveSelectedPosterForItem(item);
+    const activePosterId = selectedPoster?.id || selectedPoster?.posterImageId || null;
+
     let copied = false;
-    if (copyPosterFirst && item.hasPoster) {
+    if (copyPosterFirst && activePosterId) {
       copied = await handleCopyPoster(item);
     }
 
@@ -363,13 +463,13 @@ const StudentWhatsAppMessagingModal = ({
         logId: item.logId,
         courseId: item.courseId,
         templateId: item.templateId,
-        posterImageId: item.posterImageId || null,
+        posterImageId: activePosterId,
         messageType: item.messageType,
         actionStatus: item.alternateNumberUsed ? 'ALTERNATE_NUMBER_USED' : 'WHATSAPP_OPENED',
         alternateNumberUsed: Boolean(item.alternateNumberUsed),
         details: copied
-          ? `Opened ${useApp ? 'WhatsApp Desktop App' : 'WhatsApp Web (reused tab)'} for ${item.courseName} with poster copied.`
-          : `Opened ${useApp ? 'WhatsApp Desktop App' : 'WhatsApp Web (reused tab)'} for ${item.courseName}.`,
+          ? `Opened ${useApp ? 'WhatsApp Desktop App' : 'WhatsApp Web (reused tab)'} for ${item.courseName} with poster "${selectedPoster?.displayName || activePosterId}" copied.`
+          : `Opened ${useApp ? 'WhatsApp Desktop App' : 'WhatsApp Web (reused tab)'} for ${item.courseName}${activePosterId ? ` (Poster: ${selectedPoster?.displayName || activePosterId})` : ' (Text-only)'}.`,
       });
       showToast(
         copied
@@ -421,9 +521,15 @@ const StudentWhatsAppMessagingModal = ({
     setAlternateError('');
     setAlternateSubmitting(true);
     try {
+      const selectedPoster = resolveSelectedPosterForItem(alternateModalItem);
+      const selectedPosterId = selectedPoster?.id || selectedPoster?.posterImageId || null;
+      const isSkipped = Boolean(skipPosterCourseIds[alternateModalItem.courseId]);
+
       const prepared = await prepareStudentWhatsAppMessages(effectiveLeadId, {
         courseIds: [alternateModalItem.courseId],
         messageType: alternateModalItem.messageType,
+        selectedPosterIds: !isSkipped && selectedPosterId ? { [alternateModalItem.courseId]: selectedPosterId } : {},
+        skipPosterCourseIds: isSkipped ? [alternateModalItem.courseId] : [],
         useAlternateNumber: true,
         alternateCountryCode: alternateCountryCode.replace(/\D/g, '') || '91',
         alternatePhoneNumber: digits,
@@ -437,8 +543,9 @@ const StudentWhatsAppMessagingModal = ({
         return;
       }
 
-      if (copyPosterFirst && targetItem.hasPoster) {
-        await handleCopyPoster(targetItem);
+      const effectivePosterId = isSkipped ? null : (selectedPosterId || targetItem.posterImageId || null);
+      if (copyPosterFirst && effectivePosterId) {
+        await handleCopyPoster({ ...targetItem, posterImageId: effectivePosterId });
       }
 
       if (useApp) {
@@ -451,7 +558,7 @@ const StudentWhatsAppMessagingModal = ({
         logId: targetItem.logId,
         courseId: targetItem.courseId,
         templateId: targetItem.templateId,
-        posterImageId: targetItem.posterImageId || null,
+        posterImageId: effectivePosterId,
         messageType: targetItem.messageType,
         actionStatus: 'ALTERNATE_NUMBER_USED',
         alternateNumberUsed: true,
@@ -473,7 +580,7 @@ const StudentWhatsAppMessagingModal = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-100 bg-black/50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 bg-emerald-600 text-white flex items-center justify-between">
@@ -498,11 +605,10 @@ const StudentWhatsAppMessagingModal = ({
             <button
               type="button"
               onClick={() => setActiveTab('compose')}
-              className={`px-4 py-2 text-xs font-semibold rounded-t-lg border-b-2 cursor-pointer bg-transparent ${
-                activeTab === 'compose'
+              className={`px-4 py-2 text-xs font-semibold rounded-t-lg border-b-2 cursor-pointer bg-transparent ${activeTab === 'compose'
                   ? 'border-emerald-600 text-emerald-700 bg-white'
                   : 'border-transparent text-gray-500 hover:text-gray-800'
-              }`}
+                }`}
             >
               Compose &amp; Preview ({selectedCourseIds.length} course{selectedCourseIds.length === 1 ? '' : 's'})
             </button>
@@ -510,11 +616,10 @@ const StudentWhatsAppMessagingModal = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('history')}
-                className={`px-4 py-2 text-xs font-semibold rounded-t-lg border-b-2 cursor-pointer bg-transparent ${
-                  activeTab === 'history'
+                className={`px-4 py-2 text-xs font-semibold rounded-t-lg border-b-2 cursor-pointer bg-transparent ${activeTab === 'history'
                     ? 'border-emerald-600 text-emerald-700 bg-white'
                     : 'border-transparent text-gray-500 hover:text-gray-800'
-                }`}
+                  }`}
               >
                 WhatsApp Messaging History
               </button>
@@ -526,22 +631,20 @@ const StudentWhatsAppMessagingModal = ({
               <button
                 type="button"
                 onClick={() => handleLaunchModeChange('WEB')}
-                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer border-none ${
-                  launchMode === 'WEB'
+                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer border-none ${launchMode === 'WEB'
                     ? 'bg-emerald-600 text-white'
                     : 'bg-transparent text-gray-600 hover:text-gray-900'
-                }`}
+                  }`}
               >
                 WhatsApp Web (Reuse Tab)
               </button>
               <button
                 type="button"
                 onClick={() => handleLaunchModeChange('APP')}
-                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer border-none ${
-                  launchMode === 'APP'
+                className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer border-none ${launchMode === 'APP'
                     ? 'bg-emerald-600 text-white'
                     : 'bg-transparent text-gray-600 hover:text-gray-900'
-                }`}
+                  }`}
               >
                 WhatsApp App
               </button>
@@ -651,9 +754,8 @@ const StudentWhatsAppMessagingModal = ({
                         return (
                           <label
                             key={cid}
-                            className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-emerald-50/50 ${
-                              checked ? 'bg-emerald-50/70' : ''
-                            }`}
+                            className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-emerald-50/50 ${checked ? 'bg-emerald-50/70' : ''
+                              }`}
                           >
                             <input
                               type="checkbox"
@@ -699,17 +801,41 @@ const StudentWhatsAppMessagingModal = ({
                 ) : (
                   <div className="space-y-4">
                     {(preparedData?.items || []).map((item) => {
-                      const posterAsset = getPosterAsset(item.courseId);
+                      const availablePosters = Array.isArray(item.availablePosters) && item.availablePosters.length > 0
+                        ? item.availablePosters
+                        : (item.hasPoster && item.posterImageId
+                            ? [{
+                                id: item.posterImageId,
+                                posterImageId: item.posterImageId,
+                                displayName: item.posterDisplayName,
+                                fileName: item.posterFileName,
+                              }]
+                            : []);
+                      const selectedPosterMeta = resolveSelectedPosterForItem(item);
+                      const selectedPosterId = selectedPosterMeta?.id || selectedPosterMeta?.posterImageId || null;
+                      const posterAsset = getPosterAsset(item);
+                      const isTextOnly = Boolean(skipPosterCourseIds[item.courseId]) || !selectedPosterId;
                       return (
                         <div
                           key={item.courseId}
-                          className={`border rounded-xl p-4 space-y-3 ${
-                            item.valid ? 'border-gray-200 bg-white' : 'border-rose-200 bg-rose-50/40'
-                          }`}
+                          className={`border rounded-xl p-4 space-y-3 ${item.valid ? 'border-gray-200 bg-white' : 'border-rose-200 bg-rose-50/40'
+                            }`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
-                              <h5 className="text-sm font-bold text-gray-900">{item.courseName || 'Selected Course'}</h5>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h5 className="text-sm font-bold text-gray-900">{item.courseName || 'Selected Course'}</h5>
+                                {item.templateScope && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${item.templateScope === 'GLOBAL'
+                                        ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                        : 'bg-sky-50 text-sky-700 border-sky-200'
+                                      }`}
+                                  >
+                                    {item.templateScope === 'GLOBAL' ? 'Global Template' : 'Course-Specific Template'}
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-[11px] text-gray-500 mt-0.5">
                                 Program: <span className="font-medium text-gray-700">{item.programName || 'N/A'}</span>
                                 {' • '}Fees: <span className="font-medium text-gray-700">{item.courseFees || 'Not set'}</span>
@@ -717,39 +843,124 @@ const StudentWhatsAppMessagingModal = ({
                               </div>
                             </div>
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                                item.valid
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${item.valid
                                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                   : 'bg-rose-50 text-rose-700 border-rose-200'
-                              }`}
+                                }`}
                             >
                               {item.valid ? 'Direct Chat Ready' : 'Action Blocked'}
                             </span>
                           </div>
 
-                          {/* Course Poster Block */}
-                          {item.hasPoster ? (
-                            <div className="border border-gray-200 rounded-xl p-3 bg-gray-50/70 flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                              {posterAsset?.objectUrl ? (
-                                <img
-                                  src={posterAsset.objectUrl}
-                                  alt={item.posterDisplayName || `${item.courseName} Poster`}
-                                  className="w-24 h-24 rounded-lg object-cover border border-gray-200 bg-white shrink-0"
-                                />
-                              ) : (
-                                <div className="w-24 h-24 rounded-lg border border-gray-200 bg-white flex items-center justify-center text-[11px] text-gray-400 shrink-0">
-                                  Loading poster...
+                          {/* Independent Multi-Poster Selection Gallery for This Course */}
+                          <div className="border border-gray-200 rounded-xl p-3 bg-gray-50/70 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-semibold text-gray-800">
+                                  Course Posters ({availablePosters.length} active)
                                 </div>
+                                <div className="text-[11px] text-gray-500">
+                                  {selectedPosterMeta
+                                    ? `Selected: ${selectedPosterMeta.displayName || selectedPosterMeta.fileName}`
+                                    : availablePosters.length > 0
+                                      ? 'No poster selected (text-only) — click any poster below to attach'
+                                      : 'No active poster uploaded for this course — continuing with text-only messaging'}
+                                </div>
+                              </div>
+                              {availablePosters.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClearPosterForCourse(item.courseId)}
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border cursor-pointer ${isTextOnly
+                                      ? 'bg-gray-800 text-white border-gray-800'
+                                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+                                    }`}
+                                >
+                                  Send Text-Only (No Poster)
+                                </button>
                               )}
-                              <div className="flex-1 min-w-0 space-y-2">
-                                <div>
-                                  <div className="text-xs font-semibold text-gray-800 truncate">
-                                    Course Poster: {item.posterDisplayName || item.posterFileName}
-                                  </div>
-                                  <p className="text-[11px] text-gray-500">
-                                    Copy poster &amp; paste (<kbd className="px-1 py-0.5 bg-white border rounded">Ctrl+V</kbd>) in WhatsApp chat, or download to attach.
-                                  </p>
-                                </div>
+                            </div>
+
+                            {availablePosters.length > 0 ? (
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                {availablePosters.map((poster) => {
+                                  const pid = poster.id || poster.posterImageId;
+                                  const thumb = posterAssets?.[pid];
+                                  const isSelected = selectedPosterId === pid && !skipPosterCourseIds[item.courseId];
+                                  return (
+                                    <div
+                                      key={pid}
+                                      className={`rounded-lg border p-2 bg-white flex flex-col gap-1.5 transition-all ${isSelected
+                                          ? 'border-emerald-600 ring-2 ring-emerald-500/30'
+                                          : 'border-gray-200 hover:border-gray-300'
+                                        }`}
+                                    >
+                                      <div
+                                        onClick={() => handleSelectPoster(item.courseId, pid)}
+                                        className="h-20 rounded bg-gray-100 overflow-hidden flex items-center justify-center cursor-pointer"
+                                      >
+                                        {thumb?.objectUrl ? (
+                                          <img
+                                            src={thumb.objectUrl}
+                                            alt={poster.displayName || item.courseName}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        ) : (
+                                          <span className="text-[10px] text-gray-400">Loading...</span>
+                                        )}
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="text-[11px] font-semibold text-gray-800 truncate" title={poster.displayName}>
+                                          {poster.displayName || poster.fileName || 'Poster'}
+                                        </div>
+                                        {poster.category && (
+                                          <div className="text-[10px] text-purple-700 truncate">{poster.category}</div>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1 pt-0.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSelectPoster(item.courseId, pid)}
+                                          className={`flex-1 py-1 rounded text-[10px] font-semibold border cursor-pointer ${isSelected
+                                              ? 'bg-emerald-600 text-white border-emerald-600'
+                                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                                            }`}
+                                        >
+                                          {isSelected ? 'Selected' : 'Select'}
+                                        </button>
+                                        {thumb?.objectUrl && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setLightboxPoster({
+                                                objectUrl: thumb.objectUrl,
+                                                displayName: poster.displayName || poster.fileName,
+                                                description: poster.description,
+                                                category: poster.category,
+                                                courseName: item.courseName,
+                                              })
+                                            }
+                                            className="px-2 py-1 rounded text-[10px] font-semibold bg-white border border-gray-200 text-gray-600 hover:bg-gray-100 cursor-pointer"
+                                          >
+                                            Preview
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800">
+                                {item.posterWarning || `No Course Poster configured for ${item.courseName}. Continuing with text-only messaging.`}
+                              </div>
+                            )}
+
+                            {selectedPosterId && (
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-200">
+                                <span className="text-[11px] text-gray-500">
+                                  Copy selected poster &amp; paste (<kbd className="px-1 py-0.5 bg-white border rounded">Ctrl+V</kbd>) in WhatsApp chat, or download to attach.
+                                </span>
                                 <div className="flex flex-wrap gap-1.5">
                                   <button
                                     type="button"
@@ -778,12 +989,8 @@ const StudentWhatsAppMessagingModal = ({
                                   )}
                                 </div>
                               </div>
-                            </div>
-                          ) : (
-                            <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800">
-                              {item.posterWarning || `No Course Poster configured for ${item.courseName}. Continuing with text-only messaging.`}
-                            </div>
-                          )}
+                            )}
+                          </div>
 
                           {item.warning && (
                             <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
@@ -818,7 +1025,7 @@ const StudentWhatsAppMessagingModal = ({
                                   Use Alternate Number
                                 </button>
                               )}
-                              {item.hasPoster && item.valid && canOpenWhatsApp && (
+                              {selectedPosterId && item.valid && canOpenWhatsApp && (
                                 <CustomButton
                                   type="button"
                                   variant="secondary"
@@ -982,16 +1189,16 @@ const StudentWhatsAppMessagingModal = ({
               </p>
             </div>
 
-            {alternateModalItem.hasPoster && getPosterAsset(alternateModalItem.courseId)?.objectUrl && (
+            {getPosterAsset(alternateModalItem)?.objectUrl && (
               <div className="border border-gray-200 rounded-xl p-3 bg-gray-50 flex items-center gap-3">
                 <img
-                  src={getPosterAsset(alternateModalItem.courseId).objectUrl}
-                  alt={alternateModalItem.posterDisplayName || alternateModalItem.courseName}
+                  src={getPosterAsset(alternateModalItem).objectUrl}
+                  alt={getPosterAsset(alternateModalItem).displayName || alternateModalItem.courseName}
                   className="w-16 h-16 rounded-lg object-cover border border-gray-200"
                 />
                 <div className="flex-1 min-w-0 text-xs">
                   <div className="font-semibold text-gray-800 truncate">
-                    {alternateModalItem.posterDisplayName || alternateModalItem.posterFileName}
+                    {getPosterAsset(alternateModalItem).displayName || getPosterAsset(alternateModalItem).fileName}
                   </div>
                   <div className="flex gap-2 mt-1.5">
                     <button
@@ -1026,7 +1233,7 @@ const StudentWhatsAppMessagingModal = ({
               <CustomButton type="button" variant="secondary" onClick={handleAlternateCancel} className="text-xs">
                 Cancel
               </CustomButton>
-              {alternateModalItem.hasPoster && (
+              {getPosterAsset(alternateModalItem)?.blob && (
                 <CustomButton
                   type="button"
                   variant="secondary"
@@ -1064,6 +1271,38 @@ const StudentWhatsAppMessagingModal = ({
                     : 'Open Web Tab with Alternate'}
               </CustomButton>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Poster Lightbox Preview */}
+      {lightboxPoster && (
+        <div
+          onClick={() => setLightboxPoster(null)}
+          className="fixed inset-0 z-[120] bg-black/75 flex items-center justify-center p-4"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl max-w-2xl w-full p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-bold text-gray-900">{lightboxPoster.displayName}</h4>
+                <p className="text-[11px] text-gray-500">
+                  {lightboxPoster.courseName}
+                  {lightboxPoster.category ? ` • ${lightboxPoster.category}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxPoster(null)}
+                className="text-gray-500 hover:text-gray-900 text-lg font-bold bg-transparent border-none cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <img
+              src={lightboxPoster.objectUrl}
+              alt={lightboxPoster.displayName}
+              className="w-full max-h-[70vh] object-contain rounded-xl bg-gray-50"
+            />
+            {lightboxPoster.description && <p className="text-xs text-gray-600">{lightboxPoster.description}</p>}
           </div>
         </div>
       )}

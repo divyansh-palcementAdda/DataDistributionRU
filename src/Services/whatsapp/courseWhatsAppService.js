@@ -95,6 +95,85 @@ export const getCoursePoster = async (courseId) => {
   return unwrap(res);
 };
 
+export const resolveCourseWhatsAppTemplate = async (courseId, messageType) => {
+  const res = await axiosInstance.get(ApiRoutes.CourseWhatsApp.resolveTemplate, {
+    params: { courseId, messageType },
+  });
+  return unwrap(res);
+};
+
+export const getCoursePosters = async (courseId, activeOnly = false) => {
+  const url = ApiRoutes.CourseWhatsApp.coursePosters.replace('{courseId}', courseId);
+  const res = await axiosInstance.get(url, { params: { activeOnly } });
+  return unwrap(res);
+};
+
+export const uploadCoursePosters = async (
+  courseId,
+  files,
+  { displayNames = [], description = '', category = '' } = {}
+) => {
+  const url = ApiRoutes.CourseWhatsApp.coursePosters.replace('{courseId}', courseId);
+  const formData = new FormData();
+  const fileList = Array.isArray(files) ? files : [files];
+  fileList.forEach((f) => {
+    if (f) formData.append('files', f);
+  });
+  (Array.isArray(displayNames) ? displayNames : []).forEach((name) => {
+    formData.append('displayNames', name ?? '');
+  });
+  if (description) formData.append('description', description);
+  if (category) formData.append('category', category);
+  const res = await axiosInstance.post(url, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return unwrap(res);
+};
+
+export const updateCoursePosterMetadata = async (courseId, posterId, payload) => {
+  const url = ApiRoutes.CourseWhatsApp.coursePosterById
+    .replace('{courseId}', courseId)
+    .replace('{posterId}', posterId);
+  const res = await axiosInstance.put(url, payload);
+  return unwrap(res);
+};
+
+export const replaceCoursePosterFile = async (
+  courseId,
+  posterId,
+  file,
+  { displayName = '', description = '', category = '' } = {}
+) => {
+  const url = ApiRoutes.CourseWhatsApp.coursePosterReplaceFile
+    .replace('{courseId}', courseId)
+    .replace('{posterId}', posterId);
+  const formData = new FormData();
+  formData.append('file', file);
+  if (displayName) formData.append('displayName', displayName);
+  if (description) formData.append('description', description);
+  if (category) formData.append('category', category);
+  const res = await axiosInstance.put(url, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return unwrap(res);
+};
+
+export const toggleCoursePosterActive = async (courseId, posterId, active) => {
+  const url = ApiRoutes.CourseWhatsApp.coursePosterToggleActive
+    .replace('{courseId}', courseId)
+    .replace('{posterId}', posterId);
+  const res = await axiosInstance.patch(url, null, { params: { active } });
+  return unwrap(res);
+};
+
+export const deleteCoursePoster = async (courseId, posterId) => {
+  const url = ApiRoutes.CourseWhatsApp.coursePosterById
+    .replace('{courseId}', courseId)
+    .replace('{posterId}', posterId);
+  const res = await axiosInstance.delete(url);
+  return unwrap(res);
+};
+
 export const uploadCoursePoster = async (courseId, file, displayName = '') => {
   const url = ApiRoutes.CourseWhatsApp.coursePoster.replace('{courseId}', courseId);
   const formData = new FormData();
@@ -112,8 +191,12 @@ export const removeCoursePoster = async (courseId) => {
   return unwrap(res);
 };
 
-export const fetchCoursePosterBlob = async (courseId) => {
-  const url = ApiRoutes.CourseWhatsApp.coursePosterFile.replace('{courseId}', courseId);
+export const fetchCoursePosterBlob = async (courseId, posterId = null) => {
+  const url = posterId
+    ? ApiRoutes.CourseWhatsApp.coursePosterByIdFile
+        .replace('{courseId}', courseId)
+        .replace('{posterId}', posterId)
+    : ApiRoutes.CourseWhatsApp.coursePosterFile.replace('{courseId}', courseId);
   const res = await axiosInstance.get(url, { responseType: 'blob' });
   return res.data;
 };

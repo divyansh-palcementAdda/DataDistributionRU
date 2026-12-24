@@ -118,7 +118,7 @@ const buildLeadColumns = (page, size, selectedRows, onToggleRow, onToggleAll, cu
             if (Array.isArray(row.leadSources) && row.leadSources.length > 0) {
                 const sourcesToShow = row.leadSources.slice(0, 2);
                 const remainingCount = row.leadSources.length - 2;
-                
+
                 return (
                     <div className="flex items-center gap-1">
                         {sourcesToShow.map((source, index) => {
@@ -135,7 +135,7 @@ const buildLeadColumns = (page, size, selectedRows, onToggleRow, onToggleAll, cu
                             ];
                             const colorIndex = index % colors.length;
                             const sourceName = source?.name || source?.code || 'N/A';
-                            
+
                             return (
                                 <span
                                     key={source?.id || index}
@@ -1075,9 +1075,11 @@ const CounselorDetails = () => {
     // ── fetch leads when filters change or pagination/sort changes ──
     useEffect(() => {
         if (!id) return;
+        let isCancelled = false;
         setTableLoading(true);
         fetchLeadsForCard(activeFilters, id, tablePage, tableSize, tableSortBy, tableSortDir, filterRequest)
             .then(({ content, totalElements, totalPages }) => {
+                if (isCancelled) return;
                 setTableData(content);
                 setTableTotalElements(totalElements);
                 setTableTotalPages(totalPages);
@@ -1095,7 +1097,10 @@ const CounselorDetails = () => {
                     setSelectedRows(new Set(topIds));
                 }
             });
-    }, [activeFilters, id, tablePage, tableSize, tableSortBy, tableSortDir, filterRequest]);
+        return () => {
+            isCancelled = true;
+        };
+    }, [id, tablePage, tableSize, tableSortBy, tableSortDir, filterRequest]);
 
     // ── update filterRequest when activeFilters change for cards ──
     useEffect(() => {
@@ -1975,8 +1980,8 @@ const CounselorDetails = () => {
                     'Phone Number': lead.phoneNumber || 'N/A',
                     'Email': lead.email || 'N/A',
                     'Course': (() => { const c = lead.interestedCourses?.[0]; return (c && typeof c === 'object') ? (c.courseName || c.name || 'N/A') : lead.course?.courseName || 'N/A'; })(),
-                    'Source': Array.isArray(lead.leadSources) && lead.leadSources.length > 0 
-                        ? lead.leadSources.map(s => s?.name || s?.code || 'N/A').join(', ') 
+                    'Source': Array.isArray(lead.leadSources) && lead.leadSources.length > 0
+                        ? lead.leadSources.map(s => s?.name || s?.code || 'N/A').join(', ')
                         : lead.sourceDetails || 'N/A',
                     'Status': typeof lead.currentStatus === 'object' ? lead.currentStatus?.name || lead.currentStatus?.code || 'N/A' : lead.currentStatus || 'N/A',
                     'Counselor': typeof lead.assignedTo === 'object' ? `${lead.assignedTo.firstName || ''} ${lead.assignedTo.lastName || ''}`.trim() || 'Not Allotted' : lead.assignedTo || 'Not Allotted',

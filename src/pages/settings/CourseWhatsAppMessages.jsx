@@ -434,11 +434,10 @@ const CourseWhatsAppMessages = () => {
 
       {/* Registration Link Runtime Config Notice */}
       <div
-        className={`rounded-xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3 ${
-          runtimeConfig.registrationFormConfigured
+        className={`rounded-xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3 ${runtimeConfig.registrationFormConfigured
             ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
             : 'bg-amber-50 border-amber-200 text-amber-900'
-        }`}
+          }`}
       >
         <div>
           <span className="font-semibold">Dynamic Registration Form Link: </span>
@@ -585,11 +584,10 @@ const CourseWhatsAppMessages = () => {
                           setPosterModalCourse({ courseId: row.courseId, courseName: row.courseName });
                           loadCoursePosterPreview(row.courseId);
                         }}
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
-                          row.hasPoster
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${row.hasPoster
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                             : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
-                        }`}
+                          }`}
                       >
                         {row.hasPoster ? 'Poster Ready' : 'Upload Poster'}
                       </button>
@@ -801,11 +799,10 @@ const CourseWhatsAppMessages = () => {
 
               {previewResult && (
                 <div
-                  className={`rounded-xl border p-4 text-xs space-y-2 ${
-                    previewResult.valid
+                  className={`rounded-xl border p-4 text-xs space-y-2 ${previewResult.valid
                       ? 'bg-emerald-50/70 border-emerald-200'
                       : 'bg-rose-50 border-rose-200'
-                  }`}
+                    }`}
                 >
                   <div className="font-semibold text-gray-800">
                     Live Rendered Preview {previewResult.valid ? '(Valid)' : '(Validation Issues Found)'}
@@ -895,7 +892,7 @@ const CourseWhatsAppMessages = () => {
 
       {/* Bulk Excel Import Modal */}
       {isImportOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-100 bg-black/45 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { FiEdit2, FiEye, FiPower, FiTrash2 } from 'react-icons/fi';
 import { useAppContext } from '../../AppContext';
 import { usePermissions } from '../../PermissionContext';
 import CustomButton from '../../component/reusable/CustomButton';
@@ -669,7 +670,7 @@ const AllocationRules = () => {
                   <th className="px-3 py-2.5 font-semibold">Target</th>
                   <th className="px-3 py-2.5 font-semibold">Status</th>
                   <th className="px-3 py-2.5 font-semibold">Updated</th>
-                  <th className="px-3 py-2.5 font-semibold text-right">Actions</th>
+                  <th className="px-3 py-2.5 font-semibold" style={{ textAlign: 'center' }}>Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -748,34 +749,49 @@ const AllocationRules = () => {
                         <div>{formatDateTime(rule.updatedAt || rule.createdAt)}</div>
                         <div>by {rule.updatedBy || rule.createdBy || 'SYSTEM'}</div>
                       </td>
-                      <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-2">
-                        {canToggleRule && (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleRule(rule)}
-                            className="text-xs font-medium text-amber-700 hover:underline"
-                          >
-                            {rule.enabled ? 'Disable' : 'Enable'}
-                          </button>
-                        )}
-                        {canUpdateRule && (
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(rule)}
-                            className="text-xs font-medium text-blue-600 hover:underline"
-                          >
-                            Edit
-                          </button>
-                        )}
-                        {canDeleteRule && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(rule)}
-                            className="text-xs font-medium text-red-600 hover:underline"
-                          >
-                            Delete
-                          </button>
-                        )}
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {canToggleRule && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleRule(rule)}
+                              title={rule.enabled ? 'Disable Rule' : 'Enable Rule'}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                rule.enabled
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              }`}
+                            >
+                              <FiPower size={12} />
+                              <span>{rule.enabled ? 'Disable' : 'Enable'}</span>
+                            </button>
+                          )}
+                          {canUpdateRule && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(rule)}
+                              title="Edit Rule"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 text-[11px] font-semibold transition-colors cursor-pointer"
+                            >
+                              <FiEdit2 size={12} />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          {canDeleteRule && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(rule)}
+                              title="Delete Rule"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[11px] font-semibold transition-colors cursor-pointer"
+                            >
+                              <FiTrash2 size={12} />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                          {!canToggleRule && !canUpdateRule && !canDeleteRule && (
+                            <span className="text-gray-400 text-xs">-</span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -956,7 +972,7 @@ const AllocationRules = () => {
                   <th className="px-3 py-2.5 font-semibold">Matched Rule</th>
                   <th className="px-3 py-2.5 font-semibold">Result</th>
                   <th className="px-3 py-2.5 font-semibold">Outcome / Failure Reason</th>
-                  <th className="px-3 py-2.5 font-semibold text-right">Details</th>
+                  <th className="px-3 py-2.5 font-semibold" style={{ textAlign: 'center' }}>Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -1029,14 +1045,18 @@ const AllocationRules = () => {
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedLogDetail(entry)}
-                          className="text-xs font-medium text-blue-600 hover:underline"
-                        >
-                          Inspect
-                        </button>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center justify-center">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedLogDetail(entry)}
+                            title="Inspect Allocation Attempt Details"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-[11px] font-semibold transition-colors cursor-pointer"
+                          >
+                            <FiEye size={12} />
+                            <span>Inspect</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))

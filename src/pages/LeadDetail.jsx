@@ -850,10 +850,25 @@ const LeadDetail = () => {
 
   // Schedule follow-up handler
   const handleScheduleSubmit = async (formData) => {
+    if (actionRefreshInFlightRef.current) return false;
+    actionRefreshInFlightRef.current = true;
+    setIsResolvingAction(true);
+
     try {
       const response = await createLeadSchedule(id, formData);
       if (response?.data?.success) {
         showToast('Follow-up scheduled successfully');
+
+        const scheduleEnforcement = response?.data?.data?.actionEnforcement;
+        if (scheduleEnforcement) {
+          setLeadDetails((prev) =>
+            prev ? { ...prev, actionEnforcement: scheduleEnforcement } : prev
+          );
+          if (!scheduleEnforcement.restricted) {
+            setIsActionRequiredModalOpen(false);
+            setFollowUpJustCompleted(false);
+          }
+        }
 
         if (formData.leadStatus && formData.leadStatusCode) {
           try {
@@ -862,11 +877,14 @@ const LeadDetail = () => {
               statusCode: formData.leadStatusCode,
               feedback: formData.remarks || ""
             });
-            // status changed, full reload already triggered below
+            // status changed, full reload triggered below
           } catch (error) {
             console.error('Error changing lead status in background:', error);
           }
         }
+
+        setIsActionRequiredModalOpen(false);
+        setFollowUpJustCompleted(false);
         await loadLeadData(false);
         return true;
       } else {
@@ -875,8 +893,11 @@ const LeadDetail = () => {
       }
     } catch (error) {
       console.error('Failed to schedule follow-up', error);
-      showToast('Failed to schedule follow-up', 'error');
+      showToast(error?.response?.data?.message || error?.message || 'Failed to schedule follow-up', 'error');
       return false;
+    } finally {
+      actionRefreshInFlightRef.current = false;
+      setIsResolvingAction(false);
     }
   };
 
@@ -2592,6 +2613,7 @@ const LeadDetail = () => {
           setFollowupToComplete(null);
         }}
         onSubmit={handleCompleteUpcomingFollowupModal}
+        isSubmitting={refreshing}
       />
 
       {/* Interested Courses - View All Popover */}

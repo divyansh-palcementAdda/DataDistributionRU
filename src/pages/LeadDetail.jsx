@@ -8,6 +8,7 @@ import CustomButton from '../component/reusable/CustomButton';
 import ScheduleModal from "../component/reusable/Leads/scheduleModel";
 import CallModal from '../component/reusable/CallModal';
 import WhatsAppModal from '../component/reusable/WhatsAppModal';
+import StudentWhatsAppMessagingModal from '../component/reusable/StudentWhatsAppMessagingModal';
 import EmailModal from '../component/reusable/EmailModal';
 import LeadRemarkModal from '../component/reusable/Leads/LeadRemarkModal';
 import PlanUniversityVisitModal from '../component/reusable/Leads/PlanUniversityVisitModal';
@@ -849,10 +850,25 @@ const LeadDetail = () => {
 
   // Schedule follow-up handler
   const handleScheduleSubmit = async (formData) => {
+    if (actionRefreshInFlightRef.current) return false;
+    actionRefreshInFlightRef.current = true;
+    setIsResolvingAction(true);
+
     try {
       const response = await createLeadSchedule(id, formData);
       if (response?.data?.success) {
         showToast('Follow-up scheduled successfully');
+
+        const scheduleEnforcement = response?.data?.data?.actionEnforcement;
+        if (scheduleEnforcement) {
+          setLeadDetails((prev) =>
+            prev ? { ...prev, actionEnforcement: scheduleEnforcement } : prev
+          );
+          if (!scheduleEnforcement.restricted) {
+            setIsActionRequiredModalOpen(false);
+            setFollowUpJustCompleted(false);
+          }
+        }
 
         if (formData.leadStatus && formData.leadStatusCode) {
           try {
@@ -861,11 +877,14 @@ const LeadDetail = () => {
               statusCode: formData.leadStatusCode,
               feedback: formData.remarks || ""
             });
-            // status changed, full reload already triggered below
+            // status changed, full reload triggered below
           } catch (error) {
             console.error('Error changing lead status in background:', error);
           }
         }
+
+        setIsActionRequiredModalOpen(false);
+        setFollowUpJustCompleted(false);
         await loadLeadData(false);
         return true;
       } else {
@@ -874,8 +893,11 @@ const LeadDetail = () => {
       }
     } catch (error) {
       console.error('Failed to schedule follow-up', error);
-      showToast('Failed to schedule follow-up', 'error');
+      showToast(error?.response?.data?.message || error?.message || 'Failed to schedule follow-up', 'error');
       return false;
+    } finally {
+      actionRefreshInFlightRef.current = false;
+      setIsResolvingAction(false);
     }
   };
 
@@ -2235,7 +2257,7 @@ const LeadDetail = () => {
               <CustomButton
                 variant="secondary"
                 onClick={() => setIsWhatsAppModalOpen(true)}
-                disabled={!selectedCourse}
+                disabled={!selectedCourse && !hasPermission('STUDENT_WHATSAPP_MESSAGE_PREPARE')}
                 className="bg-green-600 hover:bg-green-700 text-white py-2.5 px-4 text-xs flex-1 flex items-center justify-center gap-2 rounded-xl shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
@@ -2423,13 +2445,24 @@ const LeadDetail = () => {
         }}
       />
 
-      <WhatsAppModal
-        isOpen={isWhatsAppModalOpen}
-        onClose={() => setIsWhatsAppModalOpen(false)}
-        studentData={leadDetails}
-        selectedCourse={selectedCourse}
-        onSend={handleWhatsAppSend}
-      />
+      {hasPermission('STUDENT_WHATSAPP_MESSAGE_PREPARE') ? (
+        <StudentWhatsAppMessagingModal
+          isOpen={isWhatsAppModalOpen}
+          onClose={() => setIsWhatsAppModalOpen(false)}
+          leadId={id}
+          leadData={leadDetails}
+          availableCourses={courses}
+          defaultCourseId={selectedCourse}
+        />
+      ) : (
+        <WhatsAppModal
+          isOpen={isWhatsAppModalOpen}
+          onClose={() => setIsWhatsAppModalOpen(false)}
+          studentData={leadDetails}
+          selectedCourse={selectedCourse}
+          onSend={handleWhatsAppSend}
+        />
+      )}
 
       <EmailModal
         isOpen={isEmailModalOpen}
@@ -2580,6 +2613,7 @@ const LeadDetail = () => {
           setFollowupToComplete(null);
         }}
         onSubmit={handleCompleteUpcomingFollowupModal}
+        isSubmitting={refreshing}
       />
 
       {/* Interested Courses - View All Popover */}

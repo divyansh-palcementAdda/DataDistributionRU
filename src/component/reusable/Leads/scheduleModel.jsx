@@ -25,6 +25,7 @@ const ScheduleModal = ({ isOpen, onClose, onSubmit, leadData }) => {
 
     const dateInputRef = useRef(null);
     const timeInputRef = useRef(null);
+    const submittingRef = useRef(false);
 
     useEffect(() => {
         const fetchDropdowns = async () => {
@@ -104,6 +105,7 @@ const ScheduleModal = ({ isOpen, onClose, onSubmit, leadData }) => {
 
     const handleSave = async (e) => {
         if (e) e.preventDefault();
+        if (submittingRef.current || isSubmitting) return;
 
         // Validation
         const newErrors = {};
@@ -125,6 +127,7 @@ const ScheduleModal = ({ isOpen, onClose, onSubmit, leadData }) => {
             return;
         }
 
+        submittingRef.current = true;
         setIsSubmitting(true);
         try {
             const localDate = formData.followUpDate;
@@ -153,6 +156,7 @@ const ScheduleModal = ({ isOpen, onClose, onSubmit, leadData }) => {
         } catch (error) {
             console.error("Failed to schedule follow up:", error);
         } finally {
+            submittingRef.current = false;
             setIsSubmitting(false);
         }
     };

@@ -75,6 +75,8 @@ const Sidebar = () => {
     { id: 'settings/user-management', label: 'User Management' },
     { id: 'settings/notifications', label: 'Notifications' },
     { id: 'settings/crm-config', label: 'CRM Config' },
+    { id: 'settings/allocation-rules', label: 'Allocation Rules & Logs' },
+    { id: 'settings/course-whatsapp', label: 'Course WhatsApp Messages' },
     { id: 'settings/roles-permissions', label: 'Roles & Permissions' },
     { id: 'settings/email-settings', label: 'Email Settings & Logs' }
   ];
@@ -101,11 +103,17 @@ const Sidebar = () => {
     'settings/notifications': 'SETTINGS_NOTIFICATIONS',
     'settings/crm-config': 'SETTINGS_PROJECT_CONFIGURATION',
     'settings/roles-permissions': 'SETTINGS_ROLES_AND_PERMISSIONS',
+    'settings/course-whatsapp': 'COURSE_WHATSAPP_MESSAGE_VIEW',
     'settings/email-settings': 'EMAIL_LOG_VIEW'
   };
 
   // Check if user has permission to view a specific item
   const canViewItem = (itemId) => {
+    if (itemId === 'settings/allocation-rules') {
+      return hasPermission('LEAD_ALLOCATION_RULE_VIEW')
+        || hasPermission('LEAD_ALLOCATION_LOG_VIEW')
+        || hasPermission('LEAD_ALLOCATION_CONFIGURATION_VIEW');
+    }
     if (itemId === 'data-segregation') {
       return hasPermission('DATA_SEGREGATION_VIEW') || hasPermission('DATA_SEGREGATION_FULL_FLOW_VIEW');
     }

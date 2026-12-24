@@ -367,11 +367,13 @@ axiosInstance.interceptors.response.use(
         resetInactivityTimer();
       }
 
-      // 2. Prevent recursion if the failed request itself is refresh-token or login
-      if (
-        originalRequest.url?.includes("/api/auth/refresh-token") ||
-        originalRequest.url?.includes("/api/auth/login")
-      ) {
+      // 2. Do not redirect or trigger forced logout when the login request itself returns 401
+      if (originalRequest.url?.includes("/api/auth/login")) {
+        return Promise.reject(error);
+      }
+
+      // Prevent recursion if the failed request itself is refresh-token
+      if (originalRequest.url?.includes("/api/auth/refresh-token")) {
         logoutUser("SESSION_EXPIRED");
         return Promise.reject(error);
       }

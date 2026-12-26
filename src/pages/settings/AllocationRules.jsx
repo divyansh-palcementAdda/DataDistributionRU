@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FiEdit2, FiEye, FiPower, FiTrash2 } from 'react-icons/fi';
 import { useAppContext } from '../../AppContext';
 import { usePermissions } from '../../PermissionContext';
 import CustomButton from '../../component/reusable/CustomButton';
 import CustomInput from '../../component/reusable/CustomInput';
 import DeleteModal from '../../component/reusable/deleteModel';
+import MultiSelectDropdown from '../../component/reusable/MultiSelectDropdown';
 import {
   createAllocationRule,
   deleteAllocationRule,
@@ -13,6 +14,7 @@ import {
   getAllocationAttemptLogs,
   getAllocationEngineConfig,
   getAllocationRules,
+  getSynchronizedRuleFilterOptions,
   toggleAllocationRule,
   updateAllocationEngineConfig,
   updateAllocationRule,
@@ -51,11 +53,40 @@ const EMPTY_FORM = {
   targetType: 'USER',
   targetUserIds: [],
   targetDepartmentIds: [],
-  courseId: '',
-  leadSourceId: '',
-  gradeId: '',
-  courseTypeId: '',
-  streamId: '',
+  programIds: [],
+  courseIds: [],
+  courseTypeIds: [],
+  boardIds: [],
+  streamIds: [],
+  gradeIds: [],
+  leadSourceIds: [],
+};
+
+const toStrArray = (arr, fallbackSingle) => {
+  if (Array.isArray(arr) && arr.length > 0) {
+    return Array.from(new Set(arr.filter(Boolean).map(String)));
+  }
+  return fallbackSingle ? [String(fallbackSingle)] : [];
+};
+
+const buildFallbackLabelMap = (rule) => {
+  const map = {};
+  const addItems = (items) => {
+    if (!Array.isArray(items)) return;
+    items.forEach((it) => {
+      if (it?.id && it?.name) {
+        map[String(it.id)] = it.name;
+      }
+    });
+  };
+  addItems(rule?.programs);
+  addItems(rule?.courses);
+  addItems(rule?.courseTypes);
+  addItems(rule?.boards);
+  addItems(rule?.streams);
+  addItems(rule?.grades);
+  addItems(rule?.leadSources);
+  return map;
 };
 
 const formatDateTime = (val) => {
@@ -94,10 +125,12 @@ const AllocationRules = () => {
 
   // Master dropdown options populated dynamically from backend
   const [masters, setMasters] = useState({
+    programs: [],
     courses: [],
     leadSources: [],
     grades: [],
     courseTypes: [],
+    boards: [],
     streams: [],
     departments: [],
     users: [],
@@ -119,10 +152,12 @@ const AllocationRules = () => {
     search: '',
     enabled: '',
     targetType: '',
+    programId: '',
     courseId: '',
     leadSourceId: '',
     gradeId: '',
     courseTypeId: '',
+    boardId: '',
     streamId: '',
   });
 
@@ -130,12 +165,28 @@ const AllocationRules = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState(null);
   const [ruleForm, setRuleForm] = useState(EMPTY_FORM);
+  const [syncedOptions, setSyncedOptions] = useState(null);
+  const [syncLoading, setSyncLoading] = useState(false);
+  const [syncWarnings, setSyncWarnings] = useState([]);
+  const [invalidSelections, setInvalidSelections] = useState({
+    programIds: [],
+    courseIds: [],
+    courseTypeIds: [],
+  });
+  const [conditionFallbackLabels, setConditionFallbackLabels] = useState({});
+  const syncSeqRef = useRef(0);
+  const autoPruneOnChangeRef = useRef(false);
+  const showToastRef = useRef(showToast);
   const [userPickerDeptFilter, setUserPickerDeptFilter] = useState('');
   const [userPickerSearch, setUserPickerSearch] = useState('');
   const [deptPickerSearch, setDeptPickerSearch] = useState('');
   const [savingRule, setSavingRule] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingRule, setDeletingRule] = useState(false);
+
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
 
   // Attempt Logs state
   const [logs, setLogs] = useState([]);
@@ -190,10 +241,12 @@ const AllocationRules = () => {
         search: ruleFilters.search.trim() || undefined,
         enabled: ruleFilters.enabled === '' ? undefined : ruleFilters.enabled === 'true',
         targetType: ruleFilters.targetType || undefined,
+        programId: ruleFilters.programId || undefined,
         courseId: ruleFilters.courseId || undefined,
         leadSourceId: ruleFilters.leadSourceId || undefined,
         gradeId: ruleFilters.gradeId || undefined,
         courseTypeId: ruleFilters.courseTypeId || undefined,
+        boardId: ruleFilters.boardId || undefined,
         streamId: ruleFilters.streamId || undefined,
       };
       const data = await getAllocationRules(params);
@@ -265,17 +318,109 @@ const AllocationRules = () => {
     }
   };
 
+  const syncConditionKey = useMemo(() => {
+    if (!isModalOpen) return '';
+    return [
+      ruleForm.programIds.join(','),
+      ruleForm.courseIds.join(','),
+      ruleForm.courseTypeIds.join(','),
+    ].join('|');
+  }, [isModalOpen, ruleForm.programIds, ruleForm.courseIds, ruleForm.courseTypeIds]);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    let active = true;
+    const seq = ++syncSeqRef.current;
+    setSyncLoading(true);
+
+    getSynchronizedRuleFilterOptions({
+      programIds: ruleForm.programIds,
+      courseIds: ruleForm.courseIds,
+      courseTypeIds: ruleForm.courseTypeIds,
+      boardIds: ruleForm.boardIds,
+      streamIds: ruleForm.streamIds,
+    })
+      .then((res) => {
+        if (!active || seq !== syncSeqRef.current) return;
+        setSyncedOptions(res || null);
+
+        const invalidProg = Array.isArray(res?.invalidProgramIds) ? res.invalidProgramIds.map(String) : [];
+        const invalidCourse = Array.isArray(res?.invalidCourseIds) ? res.invalidCourseIds.map(String) : [];
+        const invalidType = Array.isArray(res?.invalidCourseTypeIds) ? res.invalidCourseTypeIds.map(String) : [];
+        setSyncWarnings(Array.isArray(res?.warnings) ? res.warnings : []);
+
+        if (autoPruneOnChangeRef.current && (invalidProg.length > 0 || invalidCourse.length > 0 || invalidType.length > 0)) {
+          const invalidProgSet = new Set(invalidProg);
+          const invalidCourseSet = new Set(invalidCourse);
+          const invalidTypeSet = new Set(invalidType);
+          setRuleForm((prev) => ({
+            ...prev,
+            programIds: prev.programIds.filter((id) => !invalidProgSet.has(String(id))),
+            courseIds: prev.courseIds.filter((id) => !invalidCourseSet.has(String(id))),
+            courseTypeIds: prev.courseTypeIds.filter((id) => !invalidTypeSet.has(String(id))),
+          }));
+          setInvalidSelections({ programIds: [], courseIds: [], courseTypeIds: [] });
+          showToastRef.current?.(
+            'Incompatible selections were removed automatically to match master relationships.',
+            'info'
+          );
+        } else {
+          setInvalidSelections({
+            programIds: invalidProg,
+            courseIds: invalidCourse,
+            courseTypeIds: invalidType,
+          });
+        }
+      })
+      .catch(() => {
+        if (active && seq === syncSeqRef.current) {
+          setSyncedOptions(null);
+        }
+      })
+      .finally(() => {
+        if (active && seq === syncSeqRef.current) {
+          setSyncLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+    // Intentionally keyed by primitive syncConditionKey to prevent reference-loop re-fetches
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isModalOpen, syncConditionKey]);
+
+  const refreshMastersOnModalOpen = async () => {
+    try {
+      const fresh = await fetchAllocationMasterDropdowns();
+      setMasters(fresh);
+    } catch {
+      // keep existing masters if refresh fails
+    }
+  };
+
   const openCreateModal = () => {
     setEditingRule(null);
+    autoPruneOnChangeRef.current = false;
+    setConditionFallbackLabels({});
+    setInvalidSelections({ programIds: [], courseIds: [], courseTypeIds: [] });
+    setSyncWarnings([]);
+    setSyncedOptions(null);
     setRuleForm(EMPTY_FORM);
     setUserPickerDeptFilter('');
     setUserPickerSearch('');
     setDeptPickerSearch('');
     setIsModalOpen(true);
+    refreshMastersOnModalOpen();
   };
 
   const openEditModal = (rule) => {
     setEditingRule(rule);
+    autoPruneOnChangeRef.current = false;
+    setConditionFallbackLabels(buildFallbackLabelMap(rule));
+    setInvalidSelections({ programIds: [], courseIds: [], courseTypeIds: [] });
+    setSyncWarnings([]);
+    setSyncedOptions(null);
     const initialUserIds = Array.isArray(rule.targetUserIds) && rule.targetUserIds.length > 0
       ? rule.targetUserIds
       : (rule.targetUserId ? [rule.targetUserId] : []);
@@ -290,16 +435,27 @@ const AllocationRules = () => {
       targetType: rule.targetType || 'USER',
       targetUserIds: initialUserIds,
       targetDepartmentIds: initialDeptIds,
-      courseId: rule.courseId || '',
-      leadSourceId: rule.leadSourceId || '',
-      gradeId: rule.gradeId || '',
-      courseTypeId: rule.courseTypeId || '',
-      streamId: rule.streamId || '',
+      programIds: toStrArray(rule.programIds, rule.programId),
+      courseIds: toStrArray(rule.courseIds, rule.courseId),
+      courseTypeIds: toStrArray(rule.courseTypeIds, rule.courseTypeId),
+      boardIds: toStrArray(rule.boardIds, rule.boardId),
+      streamIds: toStrArray(rule.streamIds, rule.streamId),
+      gradeIds: toStrArray(rule.gradeIds, rule.gradeId),
+      leadSourceIds: toStrArray(rule.leadSourceIds, rule.leadSourceId),
     });
     setUserPickerDeptFilter('');
     setUserPickerSearch('');
     setDeptPickerSearch('');
     setIsModalOpen(true);
+    refreshMastersOnModalOpen();
+  };
+
+  const updateSyncedConditionField = (fieldName, nextIds) => {
+    autoPruneOnChangeRef.current = true;
+    setRuleForm((prev) => ({
+      ...prev,
+      [fieldName]: nextIds,
+    }));
   };
 
   const toggleTargetUserId = (userId) => {
@@ -348,6 +504,15 @@ const AllocationRules = () => {
       return;
     }
 
+    if (
+      invalidSelections.programIds.length > 0 ||
+      invalidSelections.courseIds.length > 0 ||
+      invalidSelections.courseTypeIds.length > 0
+    ) {
+      showToast('Please remove incompatible Program / Course / Course Type selections before saving.', 'error');
+      return;
+    }
+
     const payload = {
       ruleName: ruleForm.ruleName.trim(),
       description: ruleForm.description.trim() || null,
@@ -360,11 +525,18 @@ const AllocationRules = () => {
       targetDepartmentId: ruleForm.targetType === 'DEPARTMENT' && ruleForm.targetDepartmentIds.length === 1
         ? ruleForm.targetDepartmentIds[0] : null,
       targetDepartmentIds: ruleForm.targetType === 'DEPARTMENT' ? ruleForm.targetDepartmentIds : [],
-      courseId: ruleForm.courseId || null,
-      leadSourceId: ruleForm.leadSourceId || null,
-      gradeId: ruleForm.gradeId || null,
-      courseTypeId: ruleForm.courseTypeId || null,
-      streamId: ruleForm.streamId || null,
+      programIds: ruleForm.programIds,
+      courseIds: ruleForm.courseIds,
+      courseId: ruleForm.courseIds.length === 1 ? ruleForm.courseIds[0] : null,
+      leadSourceIds: ruleForm.leadSourceIds,
+      leadSourceId: ruleForm.leadSourceIds.length === 1 ? ruleForm.leadSourceIds[0] : null,
+      gradeIds: ruleForm.gradeIds,
+      gradeId: ruleForm.gradeIds.length === 1 ? ruleForm.gradeIds[0] : null,
+      courseTypeIds: ruleForm.courseTypeIds,
+      courseTypeId: ruleForm.courseTypeIds.length === 1 ? ruleForm.courseTypeIds[0] : null,
+      boardIds: ruleForm.boardIds,
+      streamIds: ruleForm.streamIds,
+      streamId: ruleForm.streamIds.length === 1 ? ruleForm.streamIds[0] : null,
     };
 
     setSavingRule(true);
@@ -445,23 +617,35 @@ const AllocationRules = () => {
   };
 
   const renderConditionBadges = (rule) => {
-    const items = [];
-    if (rule.courseName) items.push(`Course: ${rule.courseName}`);
-    if (rule.leadSourceName) items.push(`Source: ${rule.leadSourceName}`);
-    if (rule.gradeName) items.push(`Grade: ${rule.gradeName}`);
-    if (rule.courseTypeName) items.push(`Type: ${rule.courseTypeName}`);
-    if (rule.streamName) items.push(`Stream: ${rule.streamName}`);
-    if (items.length === 0) {
+    const groups = [
+      { label: 'Program', items: rule.programs, fallback: rule.programName },
+      { label: 'Course', items: rule.courses, fallback: rule.courseName },
+      { label: 'Type', items: rule.courseTypes, fallback: rule.courseTypeName },
+      { label: 'Specialization', items: rule.boards, fallback: rule.boardName },
+      { label: 'Stream', items: rule.streams, fallback: rule.streamName },
+      { label: 'Grade', items: rule.grades, fallback: rule.gradeName },
+      { label: 'Source', items: rule.leadSources, fallback: rule.leadSourceName },
+    ];
+    const badges = [];
+    groups.forEach(({ label, items, fallback }) => {
+      if (Array.isArray(items) && items.length > 0) {
+        const names = items.map((x) => x.name).filter(Boolean).join(', ');
+        if (names) badges.push(`${label}: ${names}`);
+      } else if (fallback) {
+        badges.push(`${label}: ${fallback}`);
+      }
+    });
+    if (badges.length === 0) {
       return <span className="text-xs text-gray-400 italic">Any (Catch-all)</span>;
     }
     return (
       <div className="flex flex-wrap gap-1">
-        {items.map((label) => (
+        {badges.map((text) => (
           <span
-            key={label}
+            key={text}
             className="px-2 py-0.5 text-[11px] font-medium rounded-md bg-blue-50 text-blue-700 border border-blue-200"
           >
-            {label}
+            {text}
           </span>
         ))}
       </div>
@@ -475,7 +659,7 @@ const AllocationRules = () => {
         <div>
           <h2 className="text-base font-bold text-gray-900">Lead Auto-Allocation Rules Engine</h2>
           <p className="text-xs text-gray-500 mt-0.5">
-            Configure dynamic rule-based routing by Course, Source, Grade, Course Type, and Stream with Round Robin &amp; daily limit enforcement.
+            Configure dynamic multi-select routing rules by Program, Course, Course Type, Specialization, Stream, Grade, and Source.
           </p>
         </div>
 
@@ -577,6 +761,19 @@ const AllocationRules = () => {
             </select>
             <select
               className="px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
+              value={ruleFilters.programId}
+              onChange={(e) => {
+                setRulesPage(0);
+                setRuleFilters((prev) => ({ ...prev, programId: e.target.value }));
+              }}
+            >
+              <option value="">All Programs</option>
+              {masters.programs.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <select
+              className="px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
               value={ruleFilters.courseId}
               onChange={(e) => {
                 setRulesPage(0);
@@ -586,6 +783,19 @@ const AllocationRules = () => {
               <option value="">All Courses</option>
               {masters.courses.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <select
+              className="px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
+              value={ruleFilters.boardId}
+              onChange={(e) => {
+                setRulesPage(0);
+                setRuleFilters((prev) => ({ ...prev, boardId: e.target.value }));
+              }}
+            >
+              <option value="">All Specializations</option>
+              {masters.boards.map((b) => (
+                <option key={b.id} value={b.id}>{b.name}</option>
               ))}
             </select>
             <select
@@ -1001,8 +1211,8 @@ const AllocationRules = () => {
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-[11px] text-gray-700">
-                        <div>Course: {entry.courseName || '-'}</div>
-                        <div>Source: {entry.leadSourceName || '-'}</div>
+                        <div>Program: {entry.programName || '-'} | Course: {entry.courseName || '-'}</div>
+                        <div>Source: {entry.leadSourceName || '-'} | Specialization: {entry.boardName || '-'}</div>
                         <div>
                           Grade: {entry.gradeName || '-'} | Type: {entry.courseTypeName || '-'} | Stream: {entry.streamName || '-'}
                         </div>
@@ -1094,7 +1304,7 @@ const AllocationRules = () => {
       {/* CREATE / EDIT RULE MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 z-100 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-5">
             <div className="flex items-center justify-between pb-3 border-b border-gray-200 mb-4">
               <h3 className="text-sm font-bold text-gray-900">
                 {editingRule ? 'Edit Lead Allocation Rule' : 'Create Lead Allocation Rule'}
@@ -1136,79 +1346,131 @@ const AllocationRules = () => {
               />
 
               {/* Conditions */}
-              <div className="border border-gray-200 rounded-lg p-3 bg-gray-50/50">
-                <h4 className="text-xs font-semibold text-gray-700 mb-2">
-                  Lead Matching Conditions (Leave blank for wildcard)
-                </h4>
+              <div className="border border-gray-200 rounded-lg p-3.5 bg-gray-50/50 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-semibold text-gray-700">
+                      Lead Matching Conditions (Leave empty for wildcard)
+                    </h4>
+                    <p className="text-[11px] text-gray-500">
+                      Multiple values inside a condition match with OR; different condition categories combine with AND. Program, Course &amp; Course Type synchronize automatically.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      autoPruneOnChangeRef.current = true;
+                      setRuleForm((p) => ({
+                        ...p,
+                        programIds: [],
+                        courseIds: [],
+                        courseTypeIds: [],
+                        boardIds: [],
+                        streamIds: [],
+                        gradeIds: [],
+                        leadSourceIds: [],
+                      }));
+                    }}
+                    className="text-[11px] text-gray-600 hover:text-gray-900 hover:underline cursor-pointer shrink-0"
+                  >
+                    Clear All Conditions
+                  </button>
+                </div>
+
+                {syncWarnings.length > 0 && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800 space-y-0.5">
+                    {syncWarnings.map((w) => (
+                      <div key={w}>{w}</div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-xs font-semibold text-gray-700">Course</label>
-                    <select
-                      className="px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
-                      value={ruleForm.courseId}
-                      onChange={(e) => setRuleForm((p) => ({ ...p, courseId: e.target.value }))}
-                    >
-                      <option value="">Any Course</option>
-                      {masters.courses.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                  </div>
+                  <MultiSelectDropdown
+                    label="Program"
+                    placeholder="Any Program"
+                    searchPlaceholder="Search programs..."
+                    options={syncedOptions?.programs ?? masters.programs}
+                    selectedIds={ruleForm.programIds}
+                    onChange={(next) => updateSyncedConditionField('programIds', next)}
+                    fallbackLabels={conditionFallbackLabels}
+                    invalidIds={invalidSelections.programIds}
+                    loading={syncLoading}
+                    emptyMessage="No programs match current Course / Course Type selection"
+                  />
 
-                  <div className="flex flex-col gap-1">
-                    <label className="text-xs font-semibold text-gray-700">Lead Source</label>
-                    <select
-                      className="px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
-                      value={ruleForm.leadSourceId}
-                      onChange={(e) => setRuleForm((p) => ({ ...p, leadSourceId: e.target.value }))}
-                    >
-                      <option value="">Any Lead Source</option>
-                      {masters.leadSources.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
-                  </div>
+                  <MultiSelectDropdown
+                    label="Course"
+                    placeholder="Any Course"
+                    searchPlaceholder="Search courses..."
+                    options={syncedOptions?.courses ?? masters.courses}
+                    selectedIds={ruleForm.courseIds}
+                    onChange={(next) => updateSyncedConditionField('courseIds', next)}
+                    fallbackLabels={conditionFallbackLabels}
+                    invalidIds={invalidSelections.courseIds}
+                    loading={syncLoading}
+                    emptyMessage="No courses match current Program / Course Type selection"
+                  />
 
-                  <div className="flex flex-col gap-1">
-                    <label className="text-xs font-semibold text-gray-700">Grade</label>
-                    <select
-                      className="px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
-                      value={ruleForm.gradeId}
-                      onChange={(e) => setRuleForm((p) => ({ ...p, gradeId: e.target.value }))}
-                    >
-                      <option value="">Any Grade</option>
-                      {masters.grades.map((g) => (
-                        <option key={g.id} value={g.id}>{g.name}</option>
-                      ))}
-                    </select>
-                  </div>
+                  <MultiSelectDropdown
+                    label="Course Type"
+                    placeholder="Any Course Type"
+                    searchPlaceholder="Search course types..."
+                    options={syncedOptions?.courseTypes ?? masters.courseTypes}
+                    selectedIds={ruleForm.courseTypeIds}
+                    onChange={(next) => updateSyncedConditionField('courseTypeIds', next)}
+                    fallbackLabels={conditionFallbackLabels}
+                    invalidIds={invalidSelections.courseTypeIds}
+                    loading={syncLoading}
+                    emptyMessage="No course types match current Program / Course selection"
+                  />
 
-                  <div className="flex flex-col gap-1">
-                    <label className="text-xs font-semibold text-gray-700">Course Type</label>
-                    <select
-                      className="px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
-                      value={ruleForm.courseTypeId}
-                      onChange={(e) => setRuleForm((p) => ({ ...p, courseTypeId: e.target.value }))}
-                    >
-                      <option value="">Any Course Type</option>
-                      {masters.courseTypes.map((ct) => (
-                        <option key={ct.id} value={ct.id}>{ct.name}</option>
-                      ))}
-                    </select>
-                  </div>
+                  <MultiSelectDropdown
+                    label="Specialization"
+                    placeholder="Any Specialization"
+                    searchPlaceholder="Search specializations..."
+                    options={syncedOptions?.boards ?? masters.boards}
+                    selectedIds={ruleForm.boardIds}
+                    onChange={(next) => updateSyncedConditionField('boardIds', next)}
+                    fallbackLabels={conditionFallbackLabels}
+                    loading={syncLoading}
+                    emptyMessage="No specializations available"
+                  />
 
-                  <div className="flex flex-col gap-1 sm:col-span-2">
-                    <label className="text-xs font-semibold text-gray-700">Stream</label>
-                    <select
-                      className="px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white"
-                      value={ruleForm.streamId}
-                      onChange={(e) => setRuleForm((p) => ({ ...p, streamId: e.target.value }))}
-                    >
-                      <option value="">Any Stream</option>
-                      {masters.streams.map((st) => (
-                        <option key={st.id} value={st.id}>{st.name}</option>
-                      ))}
-                    </select>
+                  <MultiSelectDropdown
+                    label="Stream"
+                    placeholder="Any Stream"
+                    searchPlaceholder="Search streams..."
+                    options={syncedOptions?.streams ?? masters.streams}
+                    selectedIds={ruleForm.streamIds}
+                    onChange={(next) => updateSyncedConditionField('streamIds', next)}
+                    fallbackLabels={conditionFallbackLabels}
+                    loading={syncLoading}
+                    emptyMessage="No streams available"
+                  />
+
+                  <MultiSelectDropdown
+                    label="Grade"
+                    placeholder="Any Grade"
+                    searchPlaceholder="Search grades..."
+                    options={syncedOptions?.grades ?? masters.grades}
+                    selectedIds={ruleForm.gradeIds}
+                    onChange={(next) => updateSyncedConditionField('gradeIds', next)}
+                    fallbackLabels={conditionFallbackLabels}
+                    emptyMessage="No grades available"
+                  />
+
+                  <div className="sm:col-span-2">
+                    <MultiSelectDropdown
+                      label="Lead Source"
+                      placeholder="Any Lead Source"
+                      searchPlaceholder="Search lead sources..."
+                      options={syncedOptions?.leadSources ?? masters.leadSources}
+                      selectedIds={ruleForm.leadSourceIds}
+                      onChange={(next) => updateSyncedConditionField('leadSourceIds', next)}
+                      fallbackLabels={conditionFallbackLabels}
+                      emptyMessage="No lead sources available"
+                    />
                   </div>
                 </div>
               </div>

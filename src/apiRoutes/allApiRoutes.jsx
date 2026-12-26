@@ -337,6 +337,7 @@ const ApiRoutes = {
         update: '/api/allocation-rules/{id}',
         toggle: '/api/allocation-rules/{id}/toggle',
         delete: '/api/allocation-rules/{id}',
+        filterOptions: '/api/allocation-rules/filter-options',
         logs: '/api/allocation-rules/logs',
         exportLogs: '/api/allocation-rules/logs/export',
         configuration: '/api/allocation-rules/configuration',

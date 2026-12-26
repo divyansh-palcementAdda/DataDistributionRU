@@ -90,13 +90,37 @@ export const updateAllocationEngineConfig = async (payload) => {
   }
 };
 
+export const getSynchronizedRuleFilterOptions = async ({
+  programIds = [],
+  courseIds = [],
+  courseTypeIds = [],
+  boardIds = [],
+  streamIds = [],
+} = {}) => {
+  try {
+    const params = {};
+    if (Array.isArray(programIds) && programIds.length > 0) params.programIds = programIds.join(",");
+    if (Array.isArray(courseIds) && courseIds.length > 0) params.courseIds = courseIds.join(",");
+    if (Array.isArray(courseTypeIds) && courseTypeIds.length > 0) params.courseTypeIds = courseTypeIds.join(",");
+    if (Array.isArray(boardIds) && boardIds.length > 0) params.boardIds = boardIds.join(",");
+    if (Array.isArray(streamIds) && streamIds.length > 0) params.streamIds = streamIds.join(",");
+
+    const response = await axiosInstance.get(ApiRoutes.AllocationRules.filterOptions, { params });
+    return unwrap(response);
+  } catch (error) {
+    throw error.response?.data || error;
+  }
+};
+
 export const fetchAllocationMasterDropdowns = async () => {
-  const [coursesRes, sourcesRes, gradesRes, courseTypesRes, streamsRes, departmentsRes, usersRes] =
+  const [programsRes, coursesRes, sourcesRes, gradesRes, courseTypesRes, boardsRes, streamsRes, departmentsRes, usersRes] =
     await Promise.allSettled([
+      axiosInstance.get(ApiRoutes.Dropdowns.programs),
       axiosInstance.get(ApiRoutes.Dropdowns.courses),
       axiosInstance.get(ApiRoutes.Dropdowns.leadSources),
       axiosInstance.get(ApiRoutes.Dropdowns.grades),
       axiosInstance.get(ApiRoutes.Dropdowns.courseTypes),
+      axiosInstance.get(ApiRoutes.Dropdowns.boards),
       axiosInstance.get(ApiRoutes.Dropdowns.streams),
       axiosInstance.get(ApiRoutes.Dropdowns.departments),
       axiosInstance.get(ApiRoutes.Dropdowns.users),
@@ -108,10 +132,12 @@ export const fetchAllocationMasterDropdowns = async () => {
       : [];
 
   return {
+    programs: safeList(programsRes),
     courses: safeList(coursesRes),
     leadSources: safeList(sourcesRes),
     grades: safeList(gradesRes),
     courseTypes: safeList(courseTypesRes),
+    boards: safeList(boardsRes),
     streams: safeList(streamsRes),
     departments: safeList(departmentsRes),
     users: safeList(usersRes),

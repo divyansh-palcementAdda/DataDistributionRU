@@ -1,11 +1,44 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { getRolePermissions } from './Services/role/roleService';
+import axiosInstance from './axiosInstance/axios';
+import ApiRoutes from './apiRoutes/allApiRoutes';
 
 const PermissionContext = createContext(null);
+
+const mergeDataCenterEffectivePermissions = (basePermissions, dcEffectivePermissions) => {
+  if (!Array.isArray(dcEffectivePermissions)) {
+    return basePermissions;
+  }
+  const nonDc = (basePermissions || []).filter(
+    (perm) => !perm.startsWith('DATA_CENTER_') && !perm.startsWith('DC_FIELD_')
+  );
+  return Array.from(new Set([...nonDc, ...dcEffectivePermissions]));
+};
 
 export const PermissionProvider = ({ children }) => {
   const [permissions, setPermissions] = useState([]);
   const [permissionsLoading, setPermissionsLoading] = useState(true);
+
+  const fetchEffectiveWithDataCenter = async (roleId) => {
+    const permissionsResponse = await getRolePermissions(roleId);
+    let permissionNames = [];
+    if (permissionsResponse && permissionsResponse.status === 200) {
+      const permissionsData = permissionsResponse.data.data || permissionsResponse.data;
+      if (Array.isArray(permissionsData)) {
+        permissionNames = permissionsData.map(perm => perm.name);
+      }
+    }
+    try {
+      const dcRes = await axiosInstance.get(ApiRoutes.DataCenter.myAccess);
+      const dcEffective = dcRes?.data?.data?.effectivePermissions;
+      if (Array.isArray(dcEffective)) {
+        permissionNames = mergeDataCenterEffectivePermissions(permissionNames, dcEffective);
+      }
+    } catch {
+      // Non-fatal if Data Center access endpoint is unavailable or user is logging out
+    }
+    return permissionNames;
+  };
 
   // Fetch permissions on page load
   useEffect(() => {
@@ -26,19 +59,10 @@ export const PermissionProvider = ({ children }) => {
             }
           }
           
-            if (roleId) {
-             
-              const permissionsResponse = await getRolePermissions(roleId);
-             
-              
-              if (permissionsResponse && permissionsResponse.status === 200) {
-                const permissionsData = permissionsResponse.data.data || permissionsResponse.data;
-                if (Array.isArray(permissionsData)) {
-                  const permissionNames = permissionsData.map(perm => perm.name);
-                  setPermissions(permissionNames);
-                }
-              }
-            } 
+          if (roleId) {
+            const mergedPermissions = await fetchEffectiveWithDataCenter(roleId);
+            setPermissions(mergedPermissions);
+          }
         }
       } catch (err) {
         console.error("Failed to fetch permissions on page load:", err);
@@ -54,6 +78,14 @@ export const PermissionProvider = ({ children }) => {
   const setPermissionsData = (permissionsData) => {
     const permissionNames = permissionsData.map(perm => perm.name);
     setPermissions(permissionNames);
+    axiosInstance.get(ApiRoutes.DataCenter.myAccess)
+      .then((dcRes) => {
+        const dcEffective = dcRes?.data?.data?.effectivePermissions;
+        if (Array.isArray(dcEffective)) {
+          setPermissions((prev) => mergeDataCenterEffectivePermissions(prev, dcEffective));
+        }
+      })
+      .catch(() => {});
   };
 
   // Clear permissions (called after logout)
@@ -104,15 +136,9 @@ export const PermissionProvider = ({ children }) => {
           }
         }
         if (roleId) {
-          const permissionsResponse = await getRolePermissions(roleId);
-          if (permissionsResponse && permissionsResponse.status === 200) {
-            const permissionsData = permissionsResponse.data.data || permissionsResponse.data;
-            if (Array.isArray(permissionsData)) {
-              const permissionNames = permissionsData.map(perm => perm.name);
-              setPermissions(permissionNames);
-              return permissionNames;
-            }
-          }
+          const mergedPermissions = await fetchEffectiveWithDataCenter(roleId);
+          setPermissions(mergedPermissions);
+          return mergedPermissions;
         }
       }
     } catch (err) {

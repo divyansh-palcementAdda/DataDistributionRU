@@ -57,6 +57,8 @@ import CourseWhatsAppMessages from "./pages/settings/CourseWhatsAppMessages";
 
 import Datasegregation from "./pages/Data-segregation";
 import DatasegregationDetail from "./pages/datasegregationDetail";
+import DataCenter from "./pages/DataCenter";
+import DataCenterDetail from "./pages/DataCenterDetail";
 
 
 // Reusable Components / Standalone Pages
@@ -303,6 +305,40 @@ const Allroutes = () => {
         <Route path="/department-details/:id" element={
           <PermissionRoute requiredPermission="DEPARTMENT_VIEW">
             <DepartmentDetails />
+          </PermissionRoute>
+        } />
+
+        <Route path="/data-center" element={
+          <PermissionRoute anyOfPermissions={[
+            "DATA_CENTER_DASHBOARD_VIEW",
+            "DATA_CENTER_VIEW_COLLECTION_STATS",
+            "DATA_CENTER_VIEW_VALIDATION_STATS",
+            "DATA_CENTER_VIEW_COMMUNITY_STATS",
+            "DATA_CENTER_VIEW_ALL",
+            "DATA_CENTER_VIEW_COLLECTED",
+            "DATA_CENTER_CREATE_COLLECTED",
+            "DATA_CENTER_BULK_UPLOAD",
+            "DATA_CENTER_VIEW_VALIDATION_QUEUE",
+            "DATA_CENTER_VIEW_COMMUNITY",
+            "DATA_CENTER_TRANSFER_TO_LEADS",
+            "DATA_CENTER_MANAGE_STAGE_CONFIG",
+            "DATA_CENTER_MANAGE_FIELD_PERMISSIONS",
+            "DATA_CENTER_MANAGE_CONFIGURATION",
+            "DATA_CENTER_VIEW_AUDIT"
+          ]}>
+            <DataCenter />
+          </PermissionRoute>
+        } />
+        <Route path="/data-center/:id" element={
+          <PermissionRoute anyOfPermissions={[
+            "DATA_CENTER_VIEW_ALL",
+            "DATA_CENTER_VIEW_COLLECTED",
+            "DATA_CENTER_VIEW_VALIDATION_QUEUE",
+            "DATA_CENTER_VIEW_COMMUNITY",
+            "DATA_CENTER_TRANSFER_TO_LEADS",
+            "DATA_CENTER_VIEW_AUDIT"
+          ]}>
+            <DataCenterDetail />
           </PermissionRoute>
         } />
 

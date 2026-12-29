@@ -37,6 +37,7 @@ const ENTITY_LABELS = {
   AUTH: 'Authentication & Session Access',
   SYSTEM: 'System Operations',
   INFO_PANEL: 'Caller Info Panel & Guidance',
+  DATA_CENTER: 'Data Center',
 };
 
 const formatEntityName = (entity) => {
@@ -47,6 +48,7 @@ const formatEntityName = (entity) => {
 const GROUP_CONFIG = {
   LEAD_FIELD: { label: 'Lead Fields', icon: '🎯' },
   INFO_PANEL_FIELD: { label: 'Info Panel Fields', icon: '📋' },
+  DATA_CENTER_FIELD: { label: 'Data Center Fields', icon: '🗂️' },
   GENERAL_SYSTEM: { label: 'System Permissions', icon: '⚙️' },
   SYSTEM_CONFIG: { label: 'System Configuration', icon: '🔧' },
 };

@@ -53,6 +53,7 @@ const Sidebar = () => {
     { id: 'grades', label: 'Grads Data', icon: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="#F97316" stroke-width="1.8"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>' },
     { id: 'counselors', label: 'Counselor', icon: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="#EC4899" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 3h.01M8 3h.01"/></svg>' },
     { id: 'department', label: 'Department', icon: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="#6366F1" stroke-width="1.8"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M8 10h.01M16 10h.01M8 14h.01M16 14h.01"/></svg>' },
+    { id: 'data-center', label: 'Data Center', icon: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="#0EA5E9" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>' },
     { id: 'data-segregation', label: 'Data Segregation', icon: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="#14B8A6" stroke-width="1.8"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>' },
     { id: 'programs', label: 'Programs', icon: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="#A855F7" stroke-width="1.8"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>' },
     { id: 'courses', label: 'Course', icon: '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="#84CC16" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>' },
@@ -116,6 +117,25 @@ const Sidebar = () => {
     }
     if (itemId === 'data-segregation') {
       return hasPermission('DATA_SEGREGATION_VIEW') || hasPermission('DATA_SEGREGATION_FULL_FLOW_VIEW');
+    }
+    if (itemId === 'data-center') {
+      return [
+        'DATA_CENTER_DASHBOARD_VIEW',
+        'DATA_CENTER_VIEW_COLLECTION_STATS',
+        'DATA_CENTER_VIEW_VALIDATION_STATS',
+        'DATA_CENTER_VIEW_COMMUNITY_STATS',
+        'DATA_CENTER_VIEW_ALL',
+        'DATA_CENTER_VIEW_COLLECTED',
+        'DATA_CENTER_CREATE_COLLECTED',
+        'DATA_CENTER_BULK_UPLOAD',
+        'DATA_CENTER_VIEW_VALIDATION_QUEUE',
+        'DATA_CENTER_VIEW_COMMUNITY',
+        'DATA_CENTER_TRANSFER_TO_LEADS',
+        'DATA_CENTER_MANAGE_STAGE_CONFIG',
+        'DATA_CENTER_MANAGE_FIELD_PERMISSIONS',
+        'DATA_CENTER_MANAGE_CONFIGURATION',
+        'DATA_CENTER_VIEW_AUDIT',
+      ].some((perm) => hasPermission(perm));
     }
     if (itemId === 'reports') {
       return hasPermission('REPORT_VIEW') || hasPermission('REPORT_SELF_VIEW') || hasPermission('REPORT_DEPARTMENT_VIEW') || hasPermission('DASHBOARD_VIEW');

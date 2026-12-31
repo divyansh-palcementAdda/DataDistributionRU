@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FiX as X,
   FiSave as Save,
@@ -25,6 +25,7 @@ import {
   getDataCenterRecordTransferHistory,
 } from '../../Services/dataCenter/dataCenterService';
 import { getCitiesDropdown } from '../../Services/drop-down/dropDownService';
+import { evaluateStageReadiness } from './dataCenterValidation';
 
 const formatDateTime = (val) => {
   if (!val) return '-';
@@ -120,11 +121,13 @@ const buildInitialForm = (record) => ({
   programId: record?.program?.id || '',
   programIds: (record?.programs || []).map((p) => p.id),
   specialization: record?.specialization || '',
+  school: record?.school || '',
   studentCategory: record?.studentCategory || '',
   academicSession: record?.academicSession || '',
   academicYear: record?.academicYear || '',
   passingYear: record?.passingYear || '',
   currentAcademicStatus: record?.currentAcademicStatus || '',
+  sourceId: record?.source?.id || '',
   collectionSource: record?.collectionSource || '',
   originalImportSource: record?.originalImportSource || '',
   collectionCampaign: record?.collectionCampaign || '',
@@ -139,6 +142,7 @@ const DataCenterRecordModal = ({
   open,
   mode, // 'create' | 'COLLECTED' | 'VALIDATION' | 'COMMUNITY' | 'ALL'
   editOnly = false,
+  highlightFieldKeys = [],
   record,
   accessSummary,
   masters, // { states, grades, boards, streams, courseTypes, courses, programs, users }
@@ -147,6 +151,7 @@ const DataCenterRecordModal = ({
   onRequestTransfer,
   showToast,
 }) => {
+  const fieldRefs = useRef({});
   const [form, setForm] = useState(() => buildInitialForm(record));
   const [cities, setCities] = useState([]);
   const [preferredCities, setPreferredCities] = useState([]);
@@ -264,16 +269,29 @@ const DataCenterRecordModal = ({
     return !!accessSummary?.writableFields?.[key];
   };
 
+  const COLLECTED_FORM_KEYS = useMemo(
+    () => new Set(['fullName', 'studentPhone', 'collectionSource', 'stream']),
+    []
+  );
+  const VALIDATION_FORM_KEYS = useMemo(
+    () => new Set(['fullName', 'studentPhone', 'state', 'city', 'stream', 'board', 'school', 'validationRemarks']),
+    []
+  );
+
   const isMandatory = (key) => {
-    if (stageFieldMap[key]) return !!stageFieldMap[key].mandatoryForCompletion;
-    if (stageForConfig === 'COLLECTED') return key === 'studentPhone';
+    if (stageForConfig === 'COLLECTED') {
+      return key === 'studentPhone' || key === 'collectionSource';
+    }
     if (stageForConfig === 'VALIDATION') {
       return ['fullName', 'studentPhone', 'city', 'state', 'stream', 'board'].includes(key);
     }
+    if (stageFieldMap[key]) return !!stageFieldMap[key].mandatoryForCompletion;
     return false;
   };
 
   const isStageVisible = (key) => {
+    if (stageForConfig === 'COLLECTED' && !COLLECTED_FORM_KEYS.has(key)) return false;
+    if (stageForConfig === 'VALIDATION' && !VALIDATION_FORM_KEYS.has(key)) return false;
     if (accessSummary?.adminAccess) return true;
     if (stageFieldMap[key] && stageFieldMap[key].visibleByDefault === false) return false;
     return canReadField(key);
@@ -303,14 +321,60 @@ const DataCenterRecordModal = ({
     }
   };
 
+  const liveReadiness = useMemo(
+    () =>
+      evaluateStageReadiness({
+        form,
+        record,
+        accessSummary,
+        stage: stageForConfig,
+        validCitiesForState: cities,
+      }),
+    [form, record, accessSummary, stageForConfig, cities]
+  );
+
+  const missingHighlightSet = useMemo(() => {
+    const merged = new Set(highlightFieldKeys || []);
+    if (stageForConfig === 'VALIDATION') {
+      liveReadiness.missingKeys.forEach((k) => merged.add(k));
+    }
+    return merged;
+  }, [highlightFieldKeys, stageForConfig, liveReadiness.missingKeys]);
+
+  // Focus first missing highlighted field when opened via Fill Fields
+  useEffect(() => {
+    if (!open || !highlightFieldKeys || highlightFieldKeys.length === 0) return;
+    const timer = setTimeout(() => {
+      for (const k of highlightFieldKeys) {
+        const el = fieldRefs.current[k];
+        if (el && !el.disabled && typeof el.focus === 'function') {
+          el.focus();
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          break;
+        }
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [open, highlightFieldKeys]);
+
+  const inputHighlightClass = (key) =>
+    missingHighlightSet.has(key)
+      ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/30'
+      : '';
+
   const buildSanitizedPayload = () => {
     const payload = {};
+    const setTextIfWritable = (permKey, dtoKey, value) => {
+      if (!canWriteField(permKey)) return;
+      const trimmed = value?.trim() || '';
+      payload[dtoKey] = mode === 'create' ? (trimmed === '' ? null : trimmed) : trimmed;
+    };
     const setIfWritable = (permKey, dtoKey, value) => {
       if (!canWriteField(permKey)) return;
       payload[dtoKey] = value === '' ? null : value;
     };
 
-    setIfWritable('fullName', 'fullName', form.fullName?.trim() || null);
+    setTextIfWritable('fullName', 'fullName', form.fullName);
     if (canWriteField('studentPhone')) {
       const effectivePhone =
         form.phoneOwnershipType === 'PARENT_OR_GUARDIAN' && replacePhoneChecked && newStudentPhone.trim()
@@ -319,21 +383,21 @@ const DataCenterRecordModal = ({
       payload.studentPhone = effectivePhone || null;
       payload.phoneOwnershipType = form.phoneOwnershipType;
     }
-    setIfWritable('parentGuardianPhone', 'parentGuardianPhone', form.parentGuardianPhone?.trim() || null);
-    setIfWritable('alternatePhoneNumber', 'alternatePhoneNumber', form.alternatePhoneNumber?.trim() || null);
-    setIfWritable('email', 'email', form.email?.trim() || null);
-    setIfWritable('state', 'state', form.state || null);
-    setIfWritable('city', 'city', form.city || null);
-    setIfWritable('country', 'country', form.country?.trim() || null);
-    setIfWritable('address', 'address', form.address?.trim() || null);
+    setTextIfWritable('parentGuardianPhone', 'parentGuardianPhone', form.parentGuardianPhone);
+    setTextIfWritable('alternatePhoneNumber', 'alternatePhoneNumber', form.alternatePhoneNumber);
+    setTextIfWritable('email', 'email', form.email);
+    setTextIfWritable('state', 'state', form.state);
+    setTextIfWritable('city', 'city', form.city);
+    setTextIfWritable('country', 'country', form.country);
+    setTextIfWritable('address', 'address', form.address);
 
     if (canWriteField('preferredLocation')) {
-      payload.preferredStudyState = form.preferredStudyState || null;
-      payload.preferredStudyCity = form.preferredStudyCity || null;
+      payload.preferredStudyState = mode === 'create' ? (form.preferredStudyState || null) : (form.preferredStudyState || '');
+      payload.preferredStudyCity = mode === 'create' ? (form.preferredStudyCity || null) : (form.preferredStudyCity || '');
     }
     if (canWriteField('personalDetails')) {
       payload.dateOfBirth = form.dateOfBirth || null;
-      payload.gender = form.gender || null;
+      payload.gender = mode === 'create' ? (form.gender || null) : (form.gender || '');
     }
     setIfWritable('grade', 'gradeId', form.gradeId || null);
     setIfWritable('board', 'boardId', form.boardId || null);
@@ -347,22 +411,26 @@ const DataCenterRecordModal = ({
       payload.programId = form.programId || null;
       payload.programIds = form.programIds || [];
     }
-    setIfWritable('specialization', 'specialization', form.specialization?.trim() || null);
+    setTextIfWritable('specialization', 'specialization', form.specialization);
+    setTextIfWritable('school', 'school', form.school);
     if (canWriteField('academicDetails')) {
-      payload.studentCategory = form.studentCategory?.trim() || null;
-      payload.academicSession = form.academicSession?.trim() || null;
-      payload.academicYear = form.academicYear?.trim() || null;
+      payload.studentCategory = mode === 'create' ? (form.studentCategory?.trim() || null) : (form.studentCategory?.trim() || '');
+      payload.academicSession = mode === 'create' ? (form.academicSession?.trim() || null) : (form.academicSession?.trim() || '');
+      payload.academicYear = mode === 'create' ? (form.academicYear?.trim() || null) : (form.academicYear?.trim() || '');
       payload.passingYear = form.passingYear ? Number(form.passingYear) : null;
-      payload.currentAcademicStatus = form.currentAcademicStatus?.trim() || null;
+      payload.currentAcademicStatus = mode === 'create' ? (form.currentAcademicStatus?.trim() || null) : (form.currentAcademicStatus?.trim() || '');
     }
     if (canWriteField('collectionSource')) {
-      payload.collectionSource = form.collectionSource?.trim() || null;
-      payload.originalImportSource = form.originalImportSource?.trim() || null;
-      payload.collectionCampaign = form.collectionCampaign?.trim() || null;
-      payload.sourceRemarks = form.sourceRemarks?.trim() || null;
+      payload.sourceId = form.sourceId || null;
+      payload.collectionSource = mode === 'create' ? (form.collectionSource?.trim() || null) : (form.collectionSource?.trim() || '');
+      if (stageForConfig !== 'COLLECTED') {
+        payload.originalImportSource = mode === 'create' ? (form.originalImportSource?.trim() || null) : (form.originalImportSource?.trim() || '');
+        payload.collectionCampaign = mode === 'create' ? (form.collectionCampaign?.trim() || null) : (form.collectionCampaign?.trim() || '');
+        payload.sourceRemarks = mode === 'create' ? (form.sourceRemarks?.trim() || null) : (form.sourceRemarks?.trim() || '');
+      }
     }
-    setIfWritable('validationRemarks', 'validationRemarks', form.validationRemarks?.trim() || null);
-    setIfWritable('communityRemarks', 'communityRemarks', form.communityRemarks?.trim() || null);
+    setTextIfWritable('validationRemarks', 'validationRemarks', form.validationRemarks);
+    setTextIfWritable('communityRemarks', 'communityRemarks', form.communityRemarks);
     if (canWriteField('followUp')) {
       payload.lastContactedAt = form.lastContactedAt || null;
       payload.nextFollowUpDate = form.nextFollowUpDate || null;
@@ -374,28 +442,33 @@ const DataCenterRecordModal = ({
     try {
       setSaving(true);
       const payload = buildSanitizedPayload();
+      let savedRecord = null;
       if (mode === 'create') {
         if (!form.studentPhone?.trim()) {
           showToast?.('Student phone number is required', 'error');
           return;
         }
-        await createCollectedRecord(payload);
+        if (!form.sourceId && !form.collectionSource?.trim()) {
+          showToast?.('Active Source selection is required', 'error');
+          return;
+        }
+        savedRecord = await createCollectedRecord(payload);
         showToast?.('Collected record created and queued for validation', 'success');
       } else if (
         record.currentStage === 'VALIDATION' ||
         (record.currentStage === 'COLLECTED' &&
           (mode === 'VALIDATION' || (!hasPerm('DATA_CENTER_UPDATE_COLLECTED') && hasPerm('DATA_CENTER_UPDATE_VALIDATION_DATA'))))
       ) {
-        await updateValidationRecord(record.id, payload);
+        savedRecord = await updateValidationRecord(record.id, payload);
         showToast?.('Validation data saved', 'success');
       } else if (record.currentStage === 'COLLECTED') {
-        await updateCollectedRecord(record.id, payload);
+        savedRecord = await updateCollectedRecord(record.id, payload);
         showToast?.('Collected record updated', 'success');
       } else {
-        await updateCommunityRecord(record.id, payload);
+        savedRecord = await updateCommunityRecord(record.id, payload);
         showToast?.('Community enrichment saved', 'success');
       }
-      onSaved?.();
+      onSaved?.(savedRecord);
       onClose?.();
     } catch (err) {
       showToast?.(err?.response?.data?.message || 'Failed to save record', 'error');
@@ -508,7 +581,7 @@ const DataCenterRecordModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-100 flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/50 p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden border border-gray-200">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 text-white">
@@ -600,8 +673,22 @@ const DataCenterRecordModal = ({
           {activeSubTab === 'details' && (
             <>
               {mode !== 'create' && (
-                <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
-                  <strong>Editing Stage: {stageForConfig}</strong> — Fields marked with <span className="text-rose-600 font-bold">*</span> are mandatory for this stage. Fields locked by stage rules or permissions appear as read-only.
+                <div className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  stageForConfig === 'VALIDATION' && !liveReadiness.isValid
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                }`}>
+                  <span>
+                    <strong>Editing Stage: {stageForConfig}</strong> — Fields marked with <span className="text-rose-600 font-bold">*</span> are mandatory for this stage.
+                    {stageForConfig === 'VALIDATION' && !liveReadiness.isValid && (
+                      <span className="ml-1 font-medium">
+                        Missing/invalid: <strong>{liveReadiness.missingFields.map((f) => f.label).join(', ')}</strong>
+                      </span>
+                    )}
+                    {stageForConfig === 'VALIDATION' && liveReadiness.isValid && (
+                      <span className="ml-1 text-emerald-700 font-semibold">All mandatory validation fields complete.</span>
+                    )}
+                  </span>
                 </div>
               )}
               {/* Section 1: Basic Student & Contact Info */}
@@ -616,12 +703,13 @@ const DataCenterRecordModal = ({
                         {labelWithReq('Full Name', 'fullName')}
                       </label>
                       <input
+                        ref={(el) => { fieldRefs.current.fullName = el; }}
                         type="text"
                         disabled={isFieldDisabled('fullName')}
                         value={form.fullName}
                         onChange={(e) => setForm({ ...form, fullName: e.target.value })}
                         placeholder="Student full name"
-                        className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100"
+                        className={`w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100 ${inputHighlightClass('fullName')}`}
                       />
                     </div>
                   )}
@@ -632,17 +720,18 @@ const DataCenterRecordModal = ({
                         {labelWithReq('Student / Primary Phone', 'studentPhone')}
                       </label>
                       <input
+                        ref={(el) => { fieldRefs.current.studentPhone = el; }}
                         type="text"
                         disabled={isFieldDisabled('studentPhone')}
                         value={form.studentPhone}
                         onChange={(e) => setForm({ ...form, studentPhone: e.target.value })}
                         placeholder="10-digit phone number"
-                        className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100 font-mono"
+                        className={`w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100 font-mono ${inputHighlightClass('studentPhone')}`}
                       />
                     </div>
                   )}
 
-                  {isStageVisible('studentPhone') && (
+                  {stageForConfig !== 'COLLECTED' && isStageVisible('studentPhone') && (
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1">
                         Phone Ownership
@@ -733,10 +822,11 @@ const DataCenterRecordModal = ({
                         {labelWithReq('State (Master Synchronized)', 'state')}
                       </label>
                       <select
+                        ref={(el) => { fieldRefs.current.state = el; }}
                         disabled={isFieldDisabled('state')}
                         value={form.state}
                         onChange={(e) => setForm({ ...form, state: e.target.value, city: '' })}
-                        className="w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100"
+                        className={`w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100 ${inputHighlightClass('state')}`}
                       >
                         <option value="">-- Select State --</option>
                         {(masters.states || []).map((st, idx) => {
@@ -757,10 +847,11 @@ const DataCenterRecordModal = ({
                         {labelWithReq('City (Synced with State)', 'city')}
                       </label>
                       <select
+                        ref={(el) => { fieldRefs.current.city = el; }}
                         disabled={isFieldDisabled('city') || !form.state || loadingCities}
                         value={form.city}
                         onChange={(e) => setForm({ ...form, city: e.target.value })}
-                        className="w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100"
+                        className={`w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100 ${inputHighlightClass('city')}`}
                       >
                         <option value="">
                           {!form.state ? '-- Select State First --' : loadingCities ? 'Loading cities...' : '-- Select City --'}
@@ -924,10 +1015,11 @@ const DataCenterRecordModal = ({
                         {labelWithReq('Board / Specialization', 'board')}
                       </label>
                       <select
+                        ref={(el) => { fieldRefs.current.board = el; }}
                         disabled={isFieldDisabled('board')}
                         value={form.boardId}
                         onChange={(e) => setForm({ ...form, boardId: e.target.value })}
-                        className="w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100"
+                        className={`w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100 ${inputHighlightClass('board')}`}
                       >
                         <option value="">-- Select Board --</option>
                         {(masters.boards || []).map((b) => (
@@ -945,10 +1037,11 @@ const DataCenterRecordModal = ({
                         {labelWithReq('Stream', 'stream')}
                       </label>
                       <select
+                        ref={(el) => { fieldRefs.current.stream = el; }}
                         disabled={isFieldDisabled('stream')}
                         value={form.streamId}
                         onChange={(e) => setForm({ ...form, streamId: e.target.value })}
-                        className="w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100"
+                        className={`w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100 ${inputHighlightClass('stream')}`}
                       >
                         <option value="">-- Select Stream --</option>
                         {(masters.streams || []).map((s) => (
@@ -1020,6 +1113,23 @@ const DataCenterRecordModal = ({
                           </option>
                         ))}
                       </select>
+                    </div>
+                  )}
+
+                  {isStageVisible('school') && (
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        {labelWithReq('School', 'school')}
+                      </label>
+                      <input
+                        ref={(el) => { fieldRefs.current.school = el; }}
+                        type="text"
+                        disabled={isFieldDisabled('school')}
+                        value={form.school}
+                        onChange={(e) => setForm({ ...form, school: e.target.value })}
+                        placeholder="School / Institution name (optional)"
+                        className={`w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100 ${inputHighlightClass('school')}`}
+                      />
                     </div>
                   )}
 
@@ -1152,37 +1262,60 @@ const DataCenterRecordModal = ({
                     <>
                       <div>
                         <label className="block text-xs font-medium text-slate-700 mb-1">
-                          {labelWithReq('Collection Source', 'collectionSource')}
+                          {labelWithReq('Source', 'collectionSource')}
                         </label>
-                        <input
-                          type="text"
+                        <select
+                          ref={(el) => { fieldRefs.current.collectionSource = el; }}
                           disabled={isFieldDisabled('collectionSource')}
-                          value={form.collectionSource}
-                          onChange={(e) => setForm({ ...form, collectionSource: e.target.value })}
-                          placeholder="e.g. School Seminar"
-                          className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100"
-                        />
+                          value={form.sourceId || ''}
+                          onChange={(e) => {
+                            const selectedId = e.target.value;
+                            const found = (masters.leadSources || []).find((ls) => ls.id === selectedId);
+                            setForm({
+                              ...form,
+                              sourceId: selectedId,
+                              collectionSource: found ? found.name : '',
+                            });
+                          }}
+                          className={`w-full px-3 py-2 text-sm border rounded-lg bg-white disabled:bg-slate-100 ${inputHighlightClass('collectionSource')}`}
+                        >
+                          <option value="">-- Select Active Source --</option>
+                          {(masters.leadSources || []).map((ls) => (
+                            <option key={ls.id} value={ls.id}>
+                              {ls.name} {ls.code ? `(${ls.code})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                        {!form.sourceId && form.collectionSource && (
+                          <p className="text-[11px] text-amber-700 mt-0.5">
+                            Current legacy source: {form.collectionSource}
+                          </p>
+                        )}
                       </div>
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Collection Campaign</label>
-                        <input
-                          type="text"
-                          disabled={isFieldDisabled('collectionSource')}
-                          value={form.collectionCampaign}
-                          onChange={(e) => setForm({ ...form, collectionCampaign: e.target.value })}
-                          className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Collection Remarks</label>
-                        <input
-                          type="text"
-                          disabled={isFieldDisabled('collectionSource')}
-                          value={form.sourceRemarks}
-                          onChange={(e) => setForm({ ...form, sourceRemarks: e.target.value })}
-                          className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100"
-                        />
-                      </div>
+                      {stageForConfig !== 'COLLECTED' && (
+                        <>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">Collection Campaign</label>
+                            <input
+                              type="text"
+                              disabled={isFieldDisabled('collectionSource')}
+                              value={form.collectionCampaign}
+                              onChange={(e) => setForm({ ...form, collectionCampaign: e.target.value })}
+                              className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">Collection Remarks</label>
+                            <input
+                              type="text"
+                              disabled={isFieldDisabled('collectionSource')}
+                              value={form.sourceRemarks}
+                              onChange={(e) => setForm({ ...form, sourceRemarks: e.target.value })}
+                              className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100"
+                            />
+                          </div>
+                        </>
+                      )}
                     </>
                   )}
 

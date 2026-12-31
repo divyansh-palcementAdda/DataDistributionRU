@@ -19,7 +19,9 @@ import {
 const AVAILABLE_TARGET_FIELDS = [
   { key: '', label: '-- Ignore Column --' },
   { key: 'studentPhone', label: 'Student Phone Number *' },
+  { key: 'collectionSource', label: 'Source *' },
   { key: 'fullName', label: 'Student Name' },
+  { key: 'stream', label: 'Stream' },
   { key: 'alternatePhoneNumber', label: 'Alternate Phone' },
   { key: 'parentGuardianPhone', label: 'Parent/Guardian Phone' },
   { key: 'email', label: 'Email' },
@@ -29,17 +31,15 @@ const AVAILABLE_TARGET_FIELDS = [
   { key: 'address', label: 'Address' },
   { key: 'grade', label: 'Grade' },
   { key: 'board', label: 'Board / Specialization' },
-  { key: 'stream', label: 'Stream' },
   { key: 'program', label: 'Program' },
   { key: 'courseType', label: 'Course Type' },
   { key: 'course', label: 'Course' },
   { key: 'specialization', label: 'Specialization Text' },
-  { key: 'collectionSource', label: 'Collection Source' },
   { key: 'collectionCampaign', label: 'Collection Campaign / Batch' },
   { key: 'sourceRemarks', label: 'Remarks' },
 ];
 
-const DataCenterBulkImportModal = ({ open, onClose, onImportSuccess, showToast }) => {
+const DataCenterBulkImportModal = ({ open, masters = {}, onClose, onImportSuccess, showToast }) => {
   const [file, setFile] = useState(null);
   const [collectionSource, setCollectionSource] = useState('');
   const [collectionCampaign, setCollectionCampaign] = useState('');
@@ -195,15 +195,20 @@ const DataCenterBulkImportModal = ({ open, onClose, onImportSuccess, showToast }
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Default Collection Source (optional)
+                Default Active Source (fallback if omitted in row)
               </label>
-              <input
-                type="text"
+              <select
                 value={collectionSource}
                 onChange={(e) => setCollectionSource(e.target.value)}
-                placeholder="e.g. School Outreach MP"
-                className="w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500"
-              />
+                className="w-full px-3 py-2 text-sm border rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              >
+                <option value="">-- Use Source column from Excel --</option>
+                {(masters?.leadSources || []).map((ls) => (
+                  <option key={ls.id} value={ls.name}>
+                    {ls.name} {ls.code ? `(${ls.code})` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

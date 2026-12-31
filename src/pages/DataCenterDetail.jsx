@@ -22,6 +22,7 @@ import DataCenterRecordModal from '../component/dataCenter/DataCenterRecordModal
 import DataCenterCallValidationModal from '../component/dataCenter/DataCenterCallValidationModal';
 import {
   getMyDataCenterAccess,
+  getDataCenterSources,
   getDataCenterRecordById,
   markCommunityComplete,
   assignDataCenterStageOwner,
@@ -38,7 +39,6 @@ import {
   getCourseTypesDropdown,
   getCoursesDropdown,
   getProgramsDropdown,
-  getLeadSourcesDropdown,
   getUsersDropdown,
 } from '../Services/drop-down/dropDownService';
 import { getAcademicSessions } from '../Services/reports/reportService';
@@ -106,6 +106,7 @@ const DataCenterDetail = () => {
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   const [editModalMode, setEditModalMode] = useState('COLLECTED');
+  const [editHighlightKeys, setEditHighlightKeys] = useState([]);
 
   // Stage ownership assignment
   const [assignStage, setAssignStage] = useState('VALIDATION');
@@ -152,7 +153,7 @@ const DataCenterDetail = () => {
           getCourseTypesDropdown().catch(() => []),
           getCoursesDropdown().catch(() => []),
           getProgramsDropdown().catch(() => []),
-          getLeadSourcesDropdown().catch(() => []),
+          getDataCenterSources().catch(() => []),
           getUsersDropdown().catch(() => []),
           getAcademicSessions().catch(() => []),
         ]);
@@ -201,6 +202,16 @@ const DataCenterDetail = () => {
   }, [accessSummary, stageForConfig]);
 
   const canReadField = (key) => {
+    if (stageForConfig === 'COLLECTED' && !accessSummary?.adminAccess) {
+      if (!['fullName', 'studentPhone', 'collectionSource', 'stream', 'auditInfo'].includes(key)) {
+        return false;
+      }
+    }
+    if (stageForConfig === 'VALIDATION' && !accessSummary?.adminAccess) {
+      if (!['fullName', 'studentPhone', 'city', 'state', 'stream', 'board', 'school', 'validationRemarks', 'collectionSource', 'auditInfo'].includes(key)) {
+        return false;
+      }
+    }
     if (accessSummary?.adminAccess) return true;
     if (stageFieldMap[key] && stageFieldMap[key].visibleByDefault === false) return false;
     return !!accessSummary?.readableFields?.[key];
@@ -236,7 +247,7 @@ const DataCenterDetail = () => {
     );
   }, [record, accessSummary, hasPerm]);
 
-  const openStageEditModal = (preferredStage = null) => {
+  const openStageEditModal = (preferredStage = null, missingKeys = []) => {
     const targetMode =
       preferredStage ||
       (record?.currentStage === 'COLLECTED' &&
@@ -245,6 +256,7 @@ const DataCenterDetail = () => {
         ? 'VALIDATION'
         : record?.currentStage || 'COLLECTED');
     setEditModalMode(targetMode);
+    setEditHighlightKeys(Array.isArray(missingKeys) ? missingKeys : []);
     setEditModalOpen(true);
   };
 
@@ -586,6 +598,7 @@ const DataCenterDetail = () => {
               {canReadField('grade') && <FieldValue label="Grade / Class" value={record.grade?.name} />}
               {canReadField('board') && <FieldValue label="Board / Specialization" value={record.board?.name} />}
               {canReadField('stream') && <FieldValue label="Stream" value={record.stream?.name} />}
+              {canReadField('school') && <FieldValue label="School" value={record.school} />}
               {canReadField('courseType') && <FieldValue label="Course Type" value={record.courseType?.name} />}
               {canReadField('program') && <FieldValue label="Primary Program" value={record.program?.name} />}
               {canReadField('course') && <FieldValue label="Primary Course" value={record.course?.name} />}
@@ -899,11 +912,20 @@ const DataCenterDetail = () => {
         open={editModalOpen}
         mode={editModalMode}
         editOnly
+        highlightFieldKeys={editHighlightKeys}
         record={record}
         accessSummary={accessSummary}
         masters={masters}
-        onClose={() => setEditModalOpen(false)}
-        onSaved={() => loadAll(false)}
+        onClose={() => {
+          setEditModalOpen(false);
+          setEditHighlightKeys([]);
+        }}
+        onSaved={(updatedRecord) => {
+          if (updatedRecord?.id) {
+            setRecord(updatedRecord);
+          }
+          loadAll(false);
+        }}
         showToast={showToast}
       />
 
@@ -914,9 +936,10 @@ const DataCenterDetail = () => {
         accessSummary={accessSummary}
         onClose={() => setCallModalOpen(false)}
         onSuccess={() => loadAll(false)}
-        onOpenEditModal={(rec) =>
+        onOpenEditModal={(rec, missingKeys = []) =>
           openStageEditModal(
-            rec?.currentStage === 'COMMUNITY' ? 'COMMUNITY' : 'VALIDATION'
+            rec?.currentStage === 'COMMUNITY' ? 'COMMUNITY' : 'VALIDATION',
+            missingKeys
           )
         }
         showToast={showToast}

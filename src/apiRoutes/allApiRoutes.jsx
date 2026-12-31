@@ -371,6 +371,7 @@ const ApiRoutes = {
 
     DataCenter: {
         myAccess: '/api/data-center/my-access',
+        sources: '/api/data-center/sources',
         dashboard: '/api/data-center/dashboard',
         collected: '/api/data-center/collected',
         collectedById: '/api/data-center/collected/{id}',
@@ -399,6 +400,9 @@ const ApiRoutes = {
         userPermissionOverrides: '/api/data-center/configuration/user-permissions/{userId}',
         saveUserPermissionOverrides: '/api/data-center/configuration/user-permissions',
         bulkUserPermissionOverrides: '/api/data-center/configuration/user-permissions/bulk',
+        distributionConfig: '/api/data-center/configuration/distribution/{stage}',
+        stageUsers: '/api/data-center/configuration/stage-users/{stage}',
+        distributionLogs: '/api/data-center/distribution-logs',
     }
 }
 

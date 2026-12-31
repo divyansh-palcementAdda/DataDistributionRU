@@ -11,8 +11,11 @@ import {
 } from 'react-icons/fi';
 import {
   applyValidationDecision,
+  getDataCenterRecordById,
   markCommunityComplete,
 } from '../../Services/dataCenter/dataCenterService';
+import { getCitiesDropdown } from '../../Services/drop-down/dropDownService';
+import { evaluateStageReadiness } from './dataCenterValidation';
 
 const WRONG_NUMBER_PRESETS = [
   'Invalid / non-existent number',
@@ -47,18 +50,69 @@ const DataCenterCallValidationModal = ({
   onOpenEditModal,
   showToast,
 }) => {
+  const [liveRecord, setLiveRecord] = useState(record);
   const [selectedStageAction, setSelectedStageAction] = useState(null); // null | 'VALIDATED' | 'WRONG_NUMBER' | 'BAD' | 'COMMUNITY_COMPLETE'
   const [reasonText, setReasonText] = useState('');
   const [reasonError, setReasonError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Validated cities cache for liveRecord.state to enforce synced State/City rule
+  const [validCitiesForState, setValidCitiesForState] = useState(null);
+  const [checkingLocation, setCheckingLocation] = useState(false);
+
+  // Keep liveRecord synced whenever parent record updates (e.g. after Edit Modal save)
   useEffect(() => {
-    if (open) {
-      setSelectedStageAction(null);
-      setReasonText('');
-      setReasonError('');
-    }
+    setLiveRecord(record);
+  }, [record]);
+
+  // Reset UI selection & fetch authoritative backend record snapshot whenever modal opens
+  useEffect(() => {
+    if (!open || !record?.id) return;
+    setSelectedStageAction(null);
+    setReasonText('');
+    setReasonError('');
+
+    let cancelled = false;
+    getDataCenterRecordById(record.id)
+      .then((fresh) => {
+        if (!cancelled && fresh) {
+          setLiveRecord(fresh);
+        }
+      })
+      .catch(() => {
+        // Keep current record snapshot if transient read fails
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open, record?.id]);
+
+  // Synchronize City validation against Location master when State changes
+  useEffect(() => {
+    const stateName = liveRecord?.state?.trim();
+    if (!open || !stateName) {
+      setValidCitiesForState([]);
+      setCheckingLocation(false);
+      return;
+    }
+    let cancelled = false;
+    setCheckingLocation(true);
+    getCitiesDropdown(stateName)
+      .then((res) => {
+        if (cancelled) return;
+        const list = res?.data || res || [];
+        setValidCitiesForState(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setValidCitiesForState(null);
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingLocation(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, liveRecord?.state]);
 
   const effectivePerms = useMemo(
     () => new Set(accessSummary?.effectivePermissions || []),
@@ -67,59 +121,86 @@ const DataCenterCallValidationModal = ({
 
   const hasPerm = (p) => !!accessSummary?.adminAccess || effectivePerms.has(p);
 
-  const missingValidationFields = useMemo(() => {
-    if (!record) return [];
-    const reqList = [
-      { label: 'Full Name', ok: Boolean(record.fullName?.trim()) },
-      { label: 'Student Phone', ok: Boolean(record.studentPhone?.trim()) },
-      { label: 'State', ok: Boolean(record.state?.trim()) },
-      { label: 'City', ok: Boolean(record.city?.trim()) },
-      { label: 'Board', ok: Boolean(record.board?.id) },
-      { label: 'Stream', ok: Boolean(record.stream?.id) },
-    ];
-    return reqList.filter((item) => !item.ok).map((item) => item.label);
-  }, [record]);
+  const activeRecord = liveRecord || record;
 
-  if (!open || !record) return null;
+  const {
+    missingFields,
+    missingKeys,
+    isValid: allValidationFieldsValid,
+  } = useMemo(
+    () =>
+      evaluateStageReadiness({
+        record: activeRecord,
+        accessSummary,
+        stage: 'VALIDATION',
+        validCitiesForState,
+      }),
+    [activeRecord, accessSummary, validCitiesForState]
+  );
 
-  const isValidationPhase = record.currentStage === 'COLLECTED' || record.currentStage === 'VALIDATION';
-  const isCommunityPhase = record.currentStage === 'COMMUNITY';
+  const isValidateBlocked = submitting || checkingLocation || !allValidationFieldsValid;
+
+  // If record becomes invalid while user was on the VALIDATED confirm step, immediately bounce back to Step 1
+  useEffect(() => {
+    if (selectedStageAction === 'VALIDATED' && (!allValidationFieldsValid || checkingLocation)) {
+      setSelectedStageAction(null);
+      setReasonError('');
+    }
+  }, [selectedStageAction, allValidationFieldsValid, checkingLocation]);
+
+  if (!open || !activeRecord) return null;
+
+  const isValidationPhase =
+    activeRecord.currentStage === 'COLLECTED' || activeRecord.currentStage === 'VALIDATION';
+  const isCommunityPhase = activeRecord.currentStage === 'COMMUNITY';
 
   const canValidate = isValidationPhase && hasPerm('DATA_CENTER_MARK_VALIDATED');
   const canWrongNumber = isValidationPhase && hasPerm('DATA_CENTER_MARK_WRONG_NUMBER');
   const canBad = isValidationPhase && hasPerm('DATA_CENTER_MARK_BAD');
   const canCommunityComplete =
     isCommunityPhase &&
-    record.communityStatus !== 'COMPLETED' &&
-    !record.transferredToLead &&
+    activeRecord.communityStatus !== 'COMPLETED' &&
+    !activeRecord.transferredToLead &&
     hasPerm('DATA_CENTER_MARK_COMMUNITY');
 
   const canEditFields =
     accessSummary?.adminAccess ||
     effectivePerms.has('DATA_CENTER_VIEW_ALL') ||
-    (record.currentStage === 'COLLECTED' &&
+    (activeRecord.currentStage === 'COLLECTED' &&
       (hasPerm('DATA_CENTER_UPDATE_COLLECTED') || hasPerm('DATA_CENTER_UPDATE_VALIDATION_DATA'))) ||
-    (record.currentStage === 'VALIDATION' && hasPerm('DATA_CENTER_UPDATE_VALIDATION_DATA')) ||
-    (record.currentStage === 'COMMUNITY' && hasPerm('DATA_CENTER_UPDATE_COMMUNITY_DATA'));
+    (activeRecord.currentStage === 'VALIDATION' && hasPerm('DATA_CENTER_UPDATE_VALIDATION_DATA')) ||
+    (activeRecord.currentStage === 'COMMUNITY' && hasPerm('DATA_CENTER_UPDATE_COMMUNITY_DATA'));
 
-  const studentName = record.fullName || 'Student Record';
-  const phone = record.studentPhone || '';
+  const studentName = activeRecord.fullName || 'Student Record';
+  const phone = activeRecord.studentPhone || '';
   const initials = String(studentName).trim().slice(0, 2).toUpperCase() || 'DC';
 
   const handleSelectAction = (actionKey) => {
+    if (actionKey === 'VALIDATED' && isValidateBlocked) {
+      return;
+    }
     setSelectedStageAction(actionKey);
     setReasonError('');
     if (actionKey === 'VALIDATED') {
-      setReasonText(record.validationRemarks || '');
+      setReasonText(activeRecord.validationRemarks || '');
     } else if (actionKey === 'COMMUNITY_COMPLETE') {
-      setReasonText(record.communityRemarks || '');
+      setReasonText(activeRecord.communityRemarks || '');
     } else {
-      setReasonText(record.rejectionReason || '');
+      setReasonText(activeRecord.rejectionReason || '');
     }
   };
 
   const handleConfirmSubmit = async () => {
     if (!selectedStageAction) return;
+
+    if (selectedStageAction === 'VALIDATED' && isValidateBlocked) {
+      setReasonError(
+        missingFields.length > 0
+          ? `Cannot validate. Missing/invalid mandatory field(s): ${missingFields.map((f) => f.label).join(', ')}`
+          : 'Verifying mandatory validation fields...'
+      );
+      return;
+    }
 
     if (
       (selectedStageAction === 'WRONG_NUMBER' || selectedStageAction === 'BAD') &&
@@ -129,31 +210,26 @@ const DataCenterCallValidationModal = ({
       return;
     }
 
-    if (selectedStageAction === 'VALIDATED' && missingValidationFields.length > 0) {
-      setReasonError(
-        `Missing mandatory fields (${missingValidationFields.join(', ')}). Fill them in Edit modal before confirming.`
-      );
-      return;
-    }
-
     try {
       setSubmitting(true);
       setReasonError('');
       let updated;
       if (selectedStageAction === 'COMMUNITY_COMPLETE') {
-        updated = await markCommunityComplete(record.id, {
+        updated = await markCommunityComplete(activeRecord.id, {
           communityRemarks: reasonText.trim() || undefined,
         });
         showToast?.('Marked Community Complete — ready for Lead Transfer', 'success');
       } else {
-        updated = await applyValidationDecision(record.id, {
+        updated = await applyValidationDecision(activeRecord.id, {
           outcome: selectedStageAction,
           rejectionReason:
             selectedStageAction === 'WRONG_NUMBER' || selectedStageAction === 'BAD'
               ? reasonText.trim()
               : undefined,
           validationRemarks:
-            selectedStageAction === 'VALIDATED' ? reasonText.trim() || undefined : record.validationRemarks || undefined,
+            selectedStageAction === 'VALIDATED'
+              ? reasonText.trim() || undefined
+              : activeRecord.validationRemarks || undefined,
         });
         showToast?.(
           selectedStageAction === 'VALIDATED'
@@ -176,7 +252,7 @@ const DataCenterCallValidationModal = ({
   const stageConfig = {
     VALIDATED: {
       title: 'Confirm Validated & Move to Community',
-      subtitle: 'Provide optional call verification remarks, then confirm moving this student to Community.',
+      subtitle: 'All mandatory fields are verified. Provide optional call remarks, then confirm moving this student to Community.',
       label: 'Validation Remarks (Optional)',
       placeholder: 'Enter notes from validation call...',
       presets: VALIDATED_PRESETS,
@@ -236,7 +312,7 @@ const DataCenterCallValidationModal = ({
             <div>
               <h2 className="text-base font-bold leading-tight">Call &amp; Stage Action</h2>
               <p className="text-xs text-indigo-100 mt-0.5">
-                {record.recordCode} • Stage: {record.currentStage} ({record.validationStatus})
+                {activeRecord.recordCode} • Stage: {activeRecord.currentStage} ({activeRecord.validationStatus})
               </p>
             </div>
           </div>
@@ -267,10 +343,7 @@ const DataCenterCallValidationModal = ({
             {canEditFields && onOpenEditModal && (
               <button
                 type="button"
-                onClick={() => {
-                  onClose?.();
-                  onOpenEditModal(record);
-                }}
+                onClick={() => onOpenEditModal(activeRecord, missingKeys)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 cursor-pointer"
               >
                 <Edit2 className="w-3.5 h-3.5" /> Edit
@@ -285,22 +358,29 @@ const DataCenterCallValidationModal = ({
                 Select Call / Stage Outcome
               </h3>
 
-              {isValidationPhase && missingValidationFields.length > 0 && (
+              {isValidationPhase && missingFields.length > 0 && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <span>
-                      Missing before Validation:{' '}
-                      <strong>{missingValidationFields.join(', ')}</strong>
-                    </span>
+                    <div>
+                      <span>
+                        Missing before Validation:{' '}
+                        <strong>{missingFields.map((f) => f.label).join(', ')}</strong>
+                      </span>
+                      {missingFields.some((f) => f.reason && !f.reason.endsWith('is required')) && (
+                        <div className="text-[11px] text-amber-800 mt-0.5">
+                          {missingFields
+                            .filter((f) => f.reason && !f.reason.endsWith('is required'))
+                            .map((f) => f.reason)
+                            .join(' • ')}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   {canEditFields && onOpenEditModal && (
                     <button
                       type="button"
-                      onClick={() => {
-                        onClose?.();
-                        onOpenEditModal(record);
-                      }}
+                      onClick={() => onOpenEditModal(activeRecord, missingKeys)}
                       className="px-2.5 py-1 rounded-md bg-amber-600 text-white font-semibold hover:bg-amber-700 cursor-pointer"
                     >
                       Fill Fields
@@ -313,26 +393,63 @@ const DataCenterCallValidationModal = ({
                 {canValidate && (
                   <button
                     type="button"
-                    onClick={() => handleSelectAction('VALIDATED')}
-                    className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-left transition cursor-pointer"
+                    disabled={isValidateBlocked}
+                    aria-disabled={isValidateBlocked}
+                    title={
+                      isValidateBlocked
+                        ? missingFields.length > 0
+                          ? `Complete mandatory fields first: ${missingFields.map((f) => f.label).join(', ')}`
+                          : 'Validating location...'
+                        : 'Mark Validated & Advance to Community'
+                    }
+                    onClick={() => {
+                      if (!isValidateBlocked) handleSelectAction('VALIDATED');
+                    }}
+                    className={`w-full flex items-center justify-between px-4 py-3 rounded-xl border text-left transition ${
+                      isValidateBlocked
+                        ? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed opacity-70'
+                        : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 cursor-pointer'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <CheckCircle2
+                        className={`w-5 h-5 shrink-0 ${
+                          isValidateBlocked ? 'text-gray-400' : 'text-emerald-600'
+                        }`}
+                      />
                       <div>
-                        <div className="text-sm font-bold text-emerald-900">
+                        <div
+                          className={`text-sm font-bold ${
+                            isValidateBlocked ? 'text-gray-500' : 'text-emerald-900'
+                          }`}
+                        >
                           Mark Validated &amp; Advance to Community
                         </div>
-                        <div className="text-xs text-emerald-700">
-                          Phone &amp; mandatory details verified — moves record to Community stage
+                        <div
+                          className={`text-xs ${
+                            isValidateBlocked ? 'text-gray-400' : 'text-emerald-700'
+                          }`}
+                        >
+                          {isValidateBlocked
+                            ? checkingLocation
+                              ? 'Checking State/City validation...'
+                              : 'Complete all mandatory validation fields to enable'
+                            : 'Phone & mandatory details verified — moves record to Community stage'}
                         </div>
                       </div>
                     </div>
+                    {isValidateBlocked && !checkingLocation && (
+                      <span className="shrink-0 ml-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                        Incomplete
+                      </span>
+                    )}
                   </button>
                 )}
 
                 {canWrongNumber && (
                   <button
                     type="button"
+                    disabled={submitting}
                     onClick={() => handleSelectAction('WRONG_NUMBER')}
                     className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-left transition cursor-pointer"
                   >
@@ -351,6 +468,7 @@ const DataCenterCallValidationModal = ({
                 {canBad && (
                   <button
                     type="button"
+                    disabled={submitting}
                     onClick={() => handleSelectAction('BAD')}
                     className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-left transition cursor-pointer"
                   >
@@ -369,6 +487,7 @@ const DataCenterCallValidationModal = ({
                 {canCommunityComplete && (
                   <button
                     type="button"
+                    disabled={submitting}
                     onClick={() => handleSelectAction('COMMUNITY_COMPLETE')}
                     className="w-full flex items-center justify-between px-4 py-3 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-left transition cursor-pointer"
                   >
@@ -386,7 +505,7 @@ const DataCenterCallValidationModal = ({
 
                 {!canValidate && !canWrongNumber && !canBad && !canCommunityComplete && (
                   <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600 text-center">
-                    No stage decision actions available for this record in its current state ({record.currentStage} / {record.communityStatus}).
+                    No stage decision actions available for this record in its current state ({activeRecord.currentStage} / {activeRecord.communityStatus}).
                   </div>
                 )}
               </div>
@@ -414,26 +533,6 @@ const DataCenterCallValidationModal = ({
               </div>
 
               <p className="text-xs text-gray-500">{activeCfg.subtitle}</p>
-
-              {selectedStageAction === 'VALIDATED' && missingValidationFields.length > 0 && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
-                  <span>
-                    Missing mandatory validation field(s): <strong>{missingValidationFields.join(', ')}</strong>
-                  </span>
-                  {canEditFields && onOpenEditModal && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose?.();
-                        onOpenEditModal(record);
-                      }}
-                      className="px-2.5 py-1 rounded-md bg-amber-600 text-white font-semibold hover:bg-amber-700 cursor-pointer"
-                    >
-                      Fill Fields Now
-                    </button>
-                  )}
-                </div>
-              )}
 
               {/* Quick Reason Presets */}
               <div className="flex flex-wrap gap-1.5">
@@ -486,7 +585,7 @@ const DataCenterCallValidationModal = ({
                 </button>
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || (selectedStageAction === 'VALIDATED' && isValidateBlocked)}
                   onClick={handleConfirmSubmit}
                   className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg shadow-xs disabled:opacity-50 cursor-pointer ${activeCfg.btnClass}`}
                 >
